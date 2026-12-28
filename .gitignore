@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.work/
+Mensagens do Kassio.zip
+Desenho referência.jpeg
+*.zip
+*.log
+.DS_Store
+Thumbs.db
