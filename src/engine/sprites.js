@@ -486,155 +486,275 @@ export function getOverworldChar(kind, dir = 'down', frame = 0) {
   return c;
 }
 
-// === 6. ATLAS DE TILES 16x16 PARA O MUNDO ABERTO ===
-export function drawTile(ctx, tile, sx, sy, tick) {
-  const anim = Math.floor(tick / 20) % 2;
+// === 6. LAMPIÃO URBANO (16x16 com luz acesa ao entardecer/noite) ===
+export function drawStreetlamp(ctx, sx, sy, isLit = false, hasShadow = true) {
+  if (hasShadow) {
+    px(ctx, sx + 5, sy + 13, 7, 2, 'rgba(6,10,24,0.32)');
+  }
+  px(ctx, sx + 7, sy + 5, 2, 9, '#2b364d');
+  px(ctx, sx + 6, sy + 13, 4, 2, '#1d2436');
+  px(ctx, sx + 5, sy + 2, 6, 4, '#24304a');
+  px(ctx, sx + 6, sy + 3, 4, 2, isLit ? '#ffe680' : '#8aa4c9');
+  if (isLit) px(ctx, sx + 7, sy + 3, 2, 2, '#ffffff');
+}
+
+// === 7. ATLAS DE TILES 16x16 ENRIQUECIDO COM VARIAÇÃO POR BIOMA, REFLEXO E ILUMINAÇÃO ===
+export function drawTile(ctx, tile, sx, sy, tick, tx = 0, ty = 0, quality = null, timeInfo = null) {
+  const hash = ((tx * 73856093) ^ (ty * 19349663)) >>> 0;
+  const variant = hash % 4;
+  const wave = Math.floor((tick + (tx * 7 + ty * 5)) / 18) % 2;
+  const ripple = quality ? quality.waterRipple : true;
+  const isLit = Boolean(timeInfo && timeInfo.darkness > 0.32);
+
   switch (tile) {
     case T.GRASS:
-      px(ctx, sx, sy, 16, 16, '#5dc460');
-      px(ctx, sx + 3, sy + 4, 2, 2, '#4eb352');
-      px(ctx, sx + 11, sy + 10, 2, 2, '#73d676');
-      break;
-    case T.TALL_GRASS:
-      px(ctx, sx, sy, 16, 16, '#48a84b');
-      for (let i = 0; i < 4; i++) {
-        const ox = sx + 1 + i * 4 + (anim ? 1 : 0);
-        px(ctx, ox, sy + 3, 2, 5, '#256b2a');
-        px(ctx, ox, sy + 9, 2, 5, '#1d5721');
-        px(ctx, ox + 1, sy + 2, 1, 2, '#7ce06e');
+      px(ctx, sx, sy, 16, 16, variant === 0 ? '#5bc25e' : '#5dc460');
+      if (variant === 1) {
+        px(ctx, sx + 3, sy + 4, 2, 2, '#4eb352');
+        px(ctx, sx + 11, sy + 11, 2, 2, '#73d676');
+      } else if (variant === 2) {
+        px(ctx, sx + 9, sy + 3, 2, 1, '#79de7b');
+        px(ctx, sx + 4, sy + 12, 2, 2, '#48ab4c');
+      } else if (variant === 3) {
+        px(ctx, sx + 6, sy + 7, 1, 2, '#46a34a');
+        px(ctx, sx + 7, sy + 8, 1, 1, '#78db7a');
       }
       break;
+
+    case T.TALL_GRASS:
+      px(ctx, sx, sy, 16, 16, '#46a649');
+      for (let i = 0; i < 4; i++) {
+        const sway = ripple ? ((wave + (i % 2)) % 2) : 0;
+        const ox = sx + 1 + i * 4 + sway;
+        px(ctx, ox, sy + 3, 2, 5, '#226627');
+        px(ctx, ox, sy + 9, 2, 5, '#194f1e');
+        px(ctx, ox + 1, sy + 2, 1, 2, i % 2 === 0 ? '#85e876' : '#6ed463');
+      }
+      break;
+
     case T.PATH:
       px(ctx, sx, sy, 16, 16, '#dfc088');
-      px(ctx, sx + 2, sy + 3, 3, 2, '#cfa96e');
-      px(ctx, sx + 10, sy + 11, 3, 2, '#ebd2a2');
+      px(ctx, sx + 2 + (variant % 2), sy + 3, 3, 2, '#cfa96e');
+      px(ctx, sx + 10, sy + 11 - (variant % 2), 3, 2, '#ebd2a2');
+      if (variant === 3) px(ctx, sx + 6, sy + 8, 2, 1, '#c49b60');
       break;
-    case T.WATER:
-      px(ctx, sx, sy, 16, 16, '#2d8ef0');
-      px(ctx, sx + 2 + anim * 2, sy + 4, 5, 2, '#7ecaff');
-      px(ctx, sx + 7 - anim * 2, sy + 11, 5, 2, '#5db4ff');
+
+    case T.WATER: {
+      px(ctx, sx, sy, 16, 16, '#2684e8');
+      const shift = ripple ? Math.floor((tick / 14 + tx) % 4) : 0;
+      px(ctx, sx + 1 + shift, sy + 3, 5, 2, '#78caff');
+      px(ctx, sx + 8 - (shift >> 1), sy + 10, 6, 2, '#54b0ff');
+      // Reflexo sutil do céu / lua na água
+      if (ripple && ((tx + ty + Math.floor(tick / 24)) % 5 === 0)) {
+        px(ctx, sx + 5 + (shift & 1), sy + 6, 3, 1, isLit ? '#d4e8ff' : '#e0f7ff');
+      }
       break;
-    case T.DEEP_WATER:
-      px(ctx, sx, sy, 16, 16, '#154e9e');
-      px(ctx, sx + 3 + anim, sy + 6, 4, 2, '#2a6ec4');
+    }
+
+    case T.DEEP_WATER: {
+      px(ctx, sx, sy, 16, 16, '#134791');
+      const shift = ripple ? Math.floor((tick / 20 + ty) % 3) : 0;
+      px(ctx, sx + 3 + shift, sy + 5, 5, 2, '#2466bd');
+      px(ctx, sx + 7 - shift, sy + 12, 4, 1, '#3179d4');
       break;
-    case T.TREE:
-      px(ctx, sx, sy, 16, 16, '#48a84b');
-      px(ctx, sx + 6, sy + 10, 4, 6, '#6e4526');
-      px(ctx, sx + 2, sy + 2, 12, 10, '#1f6e2d');
-      px(ctx, sx + 3, sy + 1, 10, 6, '#2f8f3e');
-      px(ctx, sx + 4, sy + 2, 4, 3, '#4bb356');
+    }
+
+    case T.TREE: {
+      const isSwamp = ty < 30 && tx <= 38;
+      const isCoast = ty >= 58 && tx >= 39 && tx <= 78;
+      const isForest = ty >= 30 && ty < 58 && tx <= 38;
+      // Fundo do bioma sob a árvore
+      px(ctx, sx, sy, 16, 16, isSwamp ? '#4c3e61' : isCoast ? '#f0d58c' : '#48a84b');
+      // Sombra projetada da copa
+      if (!quality || quality.shadows) {
+        px(ctx, sx + 2, sy + 12, 13, 3, 'rgba(8,14,24,0.28)');
+      }
+      if (isCoast) {
+        // Palmeira tropical na Costa Azul!
+        px(ctx, sx + 7, sy + 7, 2, 8, '#8a5b32');
+        px(ctx, sx + 6, sy + 11, 2, 3, '#6e4522');
+        px(ctx, sx + 2, sy + 3, 12, 3, '#2d9e48');
+        px(ctx, sx + 1, sy + 5, 5, 2, '#47ba5c');
+        px(ctx, sx + 10, sy + 5, 5, 2, '#47ba5c');
+        px(ctx, sx + 5, sy + 1, 6, 3, '#5cd16b');
+      } else if (isSwamp) {
+        // Árvore retorcida do Pântano Nebuloso
+        px(ctx, sx + 6, sy + 9, 4, 6, '#3a2b42');
+        px(ctx, sx + 2, sy + 2, 12, 9, '#2e2447');
+        px(ctx, sx + 3, sy + 1, 10, 5, '#46376b');
+        px(ctx, sx + 5, sy + 4, 2, 2, '#8b5cd9');
+      } else if (variant === 0 || isForest) {
+        // Pinheiro / árvore frondosa com variação floral
+        px(ctx, sx + 6, sy + 10, 4, 6, '#6e4526');
+        px(ctx, sx + 2, sy + 3, 12, 9, '#195e27');
+        px(ctx, sx + 3, sy + 1, 10, 6, '#2b8a3a');
+        px(ctx, sx + 5, sy + 2, 4, 3, '#4bc25a');
+        if (isForest && variant === 2) {
+          px(ctx, sx + 4, sy + 5, 2, 2, '#ff85a8');
+          px(ctx, sx + 10, sy + 4, 2, 2, '#ffe875');
+        }
+      } else {
+        // Carvalho clássico com luz lateral
+        px(ctx, sx + 6, sy + 10, 4, 6, '#754b2a');
+        px(ctx, sx + 2, sy + 2, 12, 10, '#1f6e2d');
+        px(ctx, sx + 3, sy + 1, 10, 6, '#329641');
+        px(ctx, sx + 4, sy + 2, 5, 3, '#54c45e');
+      }
       break;
+    }
+
     case T.SAND:
       px(ctx, sx, sy, 16, 16, '#f0d58c');
-      px(ctx, sx + 4, sy + 5, 2, 1, '#d9b96c');
-      px(ctx, sx + 11, sy + 11, 2, 1, '#fff0ba');
+      px(ctx, sx + 3 + variant, sy + 5, 3, 1, '#d9b96c');
+      px(ctx, sx + 10, sy + 11, 2, 1, '#fff0ba');
+      if (variant === 2 && ty < 58) px(ctx, sx + 2, sy + 12, 2, 2, '#c99b52');
       break;
+
     case T.SAND_WILD:
       px(ctx, sx, sy, 16, 16, '#e2be6b');
-      px(ctx, sx + 2, sy + 4 + anim, 4, 2, '#b88b37');
-      px(ctx, sx + 9, sy + 10 - anim, 4, 2, '#b88b37');
+      px(ctx, sx + 2, sy + 4 + wave, 4, 2, '#b88b37');
+      px(ctx, sx + 9, sy + 10 - wave, 4, 2, '#b88b37');
       px(ctx, sx + 6, sy + 7, 2, 2, '#ffea9e');
       break;
+
     case T.SNOW:
       px(ctx, sx, sy, 16, 16, '#e8f4fc');
       px(ctx, sx + 3, sy + 5, 3, 2, '#cde5f5');
       px(ctx, sx + 10, sy + 11, 2, 2, '#ffffff');
+      if (variant === 1 && wave) px(ctx, sx + 7, sy + 3, 1, 1, '#9be8ff');
       break;
+
     case T.SNOW_WILD:
-      px(ctx, sx, sy, 16, 16, '#cfe8fa');
-      px(ctx, sx + 3, sy + 3, 3, 4, '#8bc8eb');
-      px(ctx, sx + 10, sy + 8, 3, 4, '#8bc8eb');
-      px(ctx, sx + 4 + anim, sy + 12, 2, 2, '#ffffff');
+      px(ctx, sx, sy, 16, 16, '#cbe6fa');
+      px(ctx, sx + 3, sy + 3, 3, 5, '#82c3eb');
+      px(ctx, sx + 10, sy + 7, 3, 5, '#82c3eb');
+      px(ctx, sx + 4 + wave, sy + 12, 2, 2, '#ffffff');
       break;
+
     case T.ROCK_FLOOR:
-      px(ctx, sx, sy, 16, 16, '#8a7b6c');
-      px(ctx, sx + 2, sy + 4, 4, 3, '#756658');
+      px(ctx, sx, sy, 16, 16, '#87786a');
+      px(ctx, sx + 2, sy + 4, 4, 3, '#726356');
       px(ctx, sx + 10, sy + 10, 4, 2, '#a39382');
+      if (variant === 0) px(ctx, sx + 6, sy + 12, 2, 2, '#625449');
       break;
+
     case T.ROCK_WILD:
-      px(ctx, sx, sy, 16, 16, '#706053');
-      px(ctx, sx + 3, sy + 3, 4, 4, '#4fd8eb');
-      px(ctx, sx + 10, sy + 9, 4, 4, '#b86bf5');
-      if (anim) px(ctx, sx + 4, sy + 4, 2, 2, '#ffffff');
+      px(ctx, sx, sy, 16, 16, '#6d5e52');
+      px(ctx, sx + 3, sy + 3, 4, 5, '#4fd8eb');
+      px(ctx, sx + 10, sy + 8, 4, 5, '#b86bf5');
+      if (wave) px(ctx, sx + 4, sy + 4, 2, 2, '#ffffff');
       break;
+
     case T.WALL:
       px(ctx, sx, sy, 16, 16, '#e8e4d8');
       px(ctx, sx, sy + 14, 16, 2, '#b8b09c');
-      px(ctx, sx + 4, sy + 4, 8, 6, '#5ba7e8');
-      px(ctx, sx + 5, sy + 5, 2, 2, '#bce4ff');
+      // Janela acende com brilho quente ao anoitecer!
+      px(ctx, sx + 4, sy + 4, 8, 6, isLit ? '#ffd86b' : '#5ba7e8');
+      px(ctx, sx + 5, sy + 5, 2, 2, isLit ? '#fff9d4' : '#bce4ff');
+      px(ctx, sx + 7, sy + 4, 1, 6, '#3b5878');
       break;
+
     case T.ROOF_RED:
       px(ctx, sx, sy, 16, 16, '#d93644');
       px(ctx, sx, sy, 16, 3, '#ff6b78');
+      px(ctx, sx, sy + 7, 16, 1, '#b82532');
       px(ctx, sx, sy + 13, 16, 3, '#9c1c28');
       break;
+
     case T.ROOF_BLUE:
       px(ctx, sx, sy, 16, 16, '#2370e0');
       px(ctx, sx, sy, 16, 3, '#63b0ff');
+      px(ctx, sx, sy + 7, 16, 1, '#1a5bc2');
       px(ctx, sx, sy + 13, 16, 3, '#134494');
       break;
+
     case T.ROOF_GOLD:
       px(ctx, sx, sy, 16, 16, '#e0a81b');
       px(ctx, sx, sy, 16, 3, '#ffe26e');
+      px(ctx, sx, sy + 7, 16, 1, '#bf8a0e');
       px(ctx, sx, sy + 13, 16, 3, '#9e6c09');
       break;
+
     case T.DOOR:
       px(ctx, sx, sy, 16, 16, '#e8e4d8');
       px(ctx, sx + 3, sy + 2, 10, 14, '#3d2817');
-      px(ctx, sx + 5, sy + 4, 6, 10, '#634125');
+      px(ctx, sx + 5, sy + 4, 6, 10, isLit ? '#a87638' : '#634125');
       px(ctx, sx + 10, sy + 9, 1, 2, '#ffd847');
       break;
+
     case T.BRIDGE:
       px(ctx, sx, sy, 16, 16, '#9c6838');
       for (let i = 0; i < 16; i += 4) px(ctx, sx, sy + i, 16, 1, '#6b431e');
       px(ctx, sx, sy, 16, 2, '#c78c52');
       px(ctx, sx, sy + 14, 16, 2, '#c78c52');
       break;
+
     case T.SWAMP:
-      px(ctx, sx, sy, 16, 16, '#4c3e61');
+      px(ctx, sx, sy, 16, 16, '#4a3c5f');
       px(ctx, sx + 3, sy + 5, 4, 2, '#624f7d');
+      if (variant === 0) px(ctx, sx + 10, sy + 10, 3, 2, '#3d5247');
       break;
+
     case T.SWAMP_WILD:
       px(ctx, sx, sy, 16, 16, '#392a4d');
       px(ctx, sx + 2, sy + 4, 4, 6, '#7a3eb8');
       px(ctx, sx + 9, sy + 6, 4, 6, '#589c46');
-      if (anim) px(ctx, sx + 5, sy + 3, 2, 2, '#c880ff');
+      if (wave) px(ctx, sx + 5, sy + 3, 2, 2, '#d494ff');
       break;
+
     case T.MYSTIC:
-      px(ctx, sx, sy, 16, 16, '#483b7a');
+      px(ctx, sx, sy, 16, 16, '#463978');
       px(ctx, sx + 4, sy + 4, 3, 3, '#6352a6');
       px(ctx, sx + 11, sy + 10, 2, 2, '#9988e8');
+      if (variant === 2 && wave) px(ctx, sx + 7, sy + 8, 2, 2, '#7ef5ff');
       break;
+
     case T.MYSTIC_WILD:
       px(ctx, sx, sy, 16, 16, '#342763');
       px(ctx, sx + 3, sy + 3, 4, 6, '#62e0ff');
       px(ctx, sx + 10, sy + 7, 4, 6, '#f062c8');
-      if (anim) px(ctx, sx + 7, sy + 2, 2, 2, '#fff08a');
+      if (wave) px(ctx, sx + 7, sy + 2, 2, 2, '#fff08a');
       break;
-    case T.FLOWER:
+
+    case T.FLOWER: {
       px(ctx, sx, sy, 16, 16, '#5dc460');
-      px(ctx, sx + 4, sy + 4 + anim, 3, 3, '#ff6b8a');
-      px(ctx, sx + 5, sy + 5 + anim, 1, 1, '#ffe866');
-      px(ctx, sx + 10, sy + 9 - anim, 3, 3, '#fff078');
+      const fColors = ['#ff6b8a', '#ffd847', '#6be0ff', '#d48cff'];
+      const c1 = fColors[variant];
+      const c2 = fColors[(variant + 1) % 4];
+      px(ctx, sx + 4, sy + 4 + wave, 3, 3, c1);
+      px(ctx, sx + 5, sy + 5 + wave, 1, 1, '#fff5a8');
+      px(ctx, sx + 10, sy + 9 - wave, 3, 3, c2);
+      px(ctx, sx + 11, sy + 10 - wave, 1, 1, '#ffffff');
       break;
+    }
+
     case T.SIGN:
       px(ctx, sx, sy, 16, 16, '#dfc088');
+      if (!quality || quality.shadows) px(ctx, sx + 5, sy + 13, 7, 2, 'rgba(8,12,24,0.28)');
       px(ctx, sx + 7, sy + 9, 2, 6, '#613c1c');
       px(ctx, sx + 2, sy + 2, 12, 8, '#a66b32');
       px(ctx, sx + 4, sy + 4, 8, 1, '#fff2cf');
       px(ctx, sx + 4, sy + 7, 6, 1, '#fff2cf');
       break;
-    case T.MOUNTAIN:
-      px(ctx, sx, sy, 16, 16, '#574e47');
-      px(ctx, sx + 2, sy + 3, 12, 11, '#73685e');
-      px(ctx, sx + 4, sy + 2, 8, 4, '#9e9286');
+
+    case T.MOUNTAIN: {
+      const isGlacial = ty < 30 && tx >= 79;
+      const isVolcano = tx >= 108 && ty >= 44 && ty <= 56;
+      px(ctx, sx, sy, 16, 16, isVolcano ? '#422826' : '#574e47');
+      px(ctx, sx + 2, sy + 4, 12, 10, isVolcano ? '#5e342c' : '#73685e');
+      px(ctx, sx + 4, sy + 2, 8, 4, isGlacial ? '#e8f6ff' : isVolcano ? '#8f4732' : '#9e9286');
+      if (isGlacial) px(ctx, sx + 6, sy + 1, 4, 2, '#ffffff');
+      if (isVolcano && wave) px(ctx, sx + 7, sy + 6, 2, 2, '#ff6e24');
       break;
+    }
+
     case T.LAVA:
-      px(ctx, sx, sy, 16, 16, '#d93414');
-      px(ctx, sx + 2 + anim * 2, sy + 4, 6, 3, '#ff8e24');
-      px(ctx, sx + 7 - anim * 2, sy + 10, 5, 3, '#ffe052');
+      px(ctx, sx, sy, 16, 16, '#d62e10');
+      px(ctx, sx + 2 + wave * 2, sy + 4, 6, 3, '#ff8e24');
+      px(ctx, sx + 7 - wave * 2, sy + 10, 5, 3, '#ffe052');
+      if (wave) px(ctx, sx + 4, sy + 11, 2, 2, '#fff5a8');
       break;
+
     default:
       px(ctx, sx, sy, 16, 16, '#5dc460');
   }

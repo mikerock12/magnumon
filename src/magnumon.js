@@ -1,5 +1,5 @@
-// Magnumon — Ponto de entrada modular (HTML5 Canvas + ES Modules, 100% compatível com CSP estrita)
-// Pode rodar tanto na página standalone (index.html) quanto embutido direto no portal (/games/magnumon/).
+// Magnumon 2.0 — Ponto de entrada modular (HTML5 Canvas + ES Modules, 100% compatível com CSP estrita)
+// Roda na página dedicada em tela cheia (play.html) ou montado via mountMagnumon(container, options).
 
 import { TYPES, MOVE_CATEGORIES, STATUS_EFFECTS } from './data/types.js';
 import { MOVES } from './data/moves.js';
@@ -8,10 +8,16 @@ import { ITEMS, ITEM_CATEGORIES, SHOP_CATALOG } from './data/items.js';
 import {
   generateWorldMap, REGIONS, GYM_LEADERS, QUARTETO_MAGNUM, getRivalTeam, getRegionAt
 } from './data/world-data.js';
+import {
+  t, pickLang, getMoveName, getRegionName, getItemName, getItemDesc
+} from './data/i18n.js';
+import {
+  STORY_DIALOGUES, MAIN_QUESTS, SIDE_QUESTS, getActiveMainQuest, getQuestSummary, claimSideQuest
+} from './data/story.js';
 import { sound } from './engine/audio.js';
 import { getMagnumonSprite } from './engine/sprites.js';
 import {
-  createNewState, createMagnumon, healParty, markSeen, markCaught, addItem, useItemQty,
+  createNewState, createMagnumon, healParty, markSeen, markCaught, addItem,
   getDexSummary, saveGame, loadGame, clearSave
 } from './engine/state.js';
 import {
@@ -25,6 +31,11 @@ import {
   SCREEN_W, SCREEN_H, renderTitle, renderStarterChoice, renderOverworld,
   renderBattle, renderWorldMapOverlay, renderHallOfFame
 } from './engine/renderer.js';
+import {
+  loadSettings, saveSettings, getEffectiveQuality, matchesAction
+} from './engine/settings.js';
+import { triggerBattleVfx, stepBattleVfx } from './engine/vfx.js';
+import { renderSettingsBody } from './engine/ui-settings.js';
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -44,9 +55,13 @@ function renderSpriteToCanvas(species, size = 44) {
   return c;
 }
 
-export function mountMagnumon(container) {
+export function mountMagnumon(container, options = {}) {
   if (!container) return null;
   container.textContent = '';
+
+  const homeUrl = options.homeUrl || container.dataset?.homeUrl || './index.html';
+  const settings = loadSettings();
+  sound.applySettings(settings);
 
   const map = generateWorldMap();
   const saved = loadGame();
@@ -55,16 +70,19 @@ export function mountMagnumon(container) {
   let starterIdx = 0;
   let mapIdx = 0;
   let tick = 0;
+  let settingsTab = 'quality';
 
   // Movimento suave em tiles
   const animPos = { x: state.x, y: state.y, moving: false, fromX: state.x, fromY: state.y, toX: state.x, toY: state.y, progress: 0, stepFrame: 0 };
   const heldKeys = new Set();
 
-  // Fila de diálogos e callbacks
+  // Diálogo com efeito máquina de escrever suave
   let dialogueQueue = [];
   let dialogueAfter = null;
+  let dialogueShown = 0;
+  let dialogueTickAcc = 0;
 
-  // Batalha ativa & estado da UI de batalha
+  // Batalha ativa & estado da UI
   let battle = null;
   let battleSubmenu = 'root'; // 'root' | 'moves' | 'items' | 'party' | 'busy'
   let battleItemTab = 'comum';
@@ -74,22 +92,33 @@ export function mountMagnumon(container) {
   // Sequência da Liga M (Quarteto dos Magnum -> Rival Kai)
   let ligaStep = -1;
 
-  // === CONSTRUÇÃO DA INTERFACE (ZERO INLINE STYLE / ZERO INLINE SCRIPT) ===
-  const shell = el('div', 'mg-shell');
+  // Medidor leve de FPS
+  let fps = 60;
+  let fpsFrames = 0;
+  let fpsLast = typeof performance !== 'undefined' ? performance.now() : Date.now();
+
+  const lang = () => settings.lang || 'pt-BR';
+
+  // === CONSTRUÇÃO DA INTERFACE (ZERO INLINE STYLE / ZERO INNERHTML) ===
+  const shell = el('div', 'mg-shell mg-shell--full');
   const topbar = el('div', 'mg-topbar');
   const titleBadge = el('div', 'mg-title-badge');
-  titleBadge.append(el('span', '', 'MAGNUMON'), el('span', 'mg-title-pill', '164 MONSTRINHOS · PIXEL ART'));
+  const homeLink = el('a', 'mg-btn', `← ${t(lang(), 'btnHome')}`);
+  homeLink.href = homeUrl;
+  const brandSpan = el('span', '', 'MAGNUMON');
+  const pillSpan = el('span', 'mg-title-pill', t(lang(), 'pillSubtitle'));
+  titleBadge.append(homeLink, brandSpan, pillSpan);
 
   const toolbar = el('div', 'mg-toolbar');
-  const btnSound = el('button', 'mg-btn', 'Som: Ligado');
-  btnSound.type = 'button';
-  const btnSpeed = el('button', 'mg-btn', 'Vel: 1×');
-  btnSpeed.type = 'button';
-  const btnSave = el('button', 'mg-btn mg-btn--gold', 'Salvar');
+  const btnQuests = el('button', 'mg-btn', t(lang(), 'btnQuests'));
+  btnQuests.type = 'button';
+  const btnSettings = el('button', 'mg-btn', `⚙ ${t(lang(), 'btnSettings')}`);
+  btnSettings.type = 'button';
+  const btnSave = el('button', 'mg-btn mg-btn--gold', t(lang(), 'btnSave'));
   btnSave.type = 'button';
-  const btnFull = el('button', 'mg-btn', 'Tela Cheia');
+  const btnFull = el('button', 'mg-btn mg-btn--primary', t(lang(), 'btnFullscreen'));
   btnFull.type = 'button';
-  toolbar.append(btnSound, btnSpeed, btnSave, btnFull);
+  toolbar.append(btnQuests, btnSettings, btnSave, btnFull);
   topbar.append(titleBadge, toolbar);
 
   const stage = el('div', 'mg-stage');
@@ -106,9 +135,11 @@ export function mountMagnumon(container) {
   toast.setAttribute('aria-live', 'polite');
 
   const modal = el('div', 'mg-modal');
+  modal.setAttribute('role', 'dialog');
+  modal.setAttribute('aria-modal', 'true');
   const modalHead = el('div', 'mg-modal-head');
   const modalTitle = el('h3', '', '');
-  const modalClose = el('button', 'mg-btn', 'Fechar [ESC]');
+  const modalClose = el('button', 'mg-btn', t(lang(), 'closeEsc'));
   modalClose.type = 'button';
   modalHead.append(modalTitle, modalClose);
   const modalBody = el('div', 'mg-modal-body');
@@ -131,42 +162,73 @@ export function mountMagnumon(container) {
   const dRight = el('button', 'mg-dpad-btn mg-dpad-right', '▶');
   const dDown  = el('button', 'mg-dpad-btn mg-dpad-down', '▼');
   [dUp, dLeft, dRight, dDown].forEach(b => { b.type = 'button'; });
-  dUp.setAttribute('aria-label', 'Cima');
-  dLeft.setAttribute('aria-label', 'Esquerda');
-  dRight.setAttribute('aria-label', 'Direita');
-  dDown.setAttribute('aria-label', 'Baixo');
+  dUp.setAttribute('aria-label', 'Up');
+  dLeft.setAttribute('aria-label', 'Left');
+  dRight.setAttribute('aria-label', 'Right');
+  dDown.setAttribute('aria-label', 'Down');
   dpad.append(dUp, dLeft, dMid, dRight, dDown);
 
   const abWrap = el('div', 'mg-ab');
   const btnA = el('button', 'mg-ab-btn', 'A');
   btnA.type = 'button';
-  btnA.title = 'Confirmar / Interagir (Z ou Enter)';
   const btnB = el('button', 'mg-ab-btn mg-ab-btn--b', 'B');
   btnB.type = 'button';
-  btnB.title = 'Voltar / Correr (X, Esc ou Shift)';
   abWrap.append(btnA, btnB);
   padWrap.append(dpad, abWrap);
   deck.append(consoleBox, padWrap);
 
   const hints = el('div', 'mg-hints');
-  hints.append(
-    el('span', '', 'Teclado: Setas/WASD mover · Z/Enter interagir · Shift correr · M mapa · Esc voltar'),
-    el('span', '', 'Save automático no navegador · 100% local')
-  );
+  const hintLeft = el('span', '', t(lang(), 'hintsKeys'));
+  const hintRight = el('span', '', t(lang(), 'hintsSave'));
+  hints.append(hintLeft, hintRight);
 
   shell.append(topbar, stage, deck, hints);
   container.append(shell);
 
-  let fastBattle = false;
   let toastTimer = null;
   function showToast(msg) {
     toast.textContent = msg;
     toast.classList.add('is-open');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toast.classList.remove('is-open'), 2200);
+    toastTimer = setTimeout(() => toast.classList.remove('is-open'), 2400);
+  }
+
+  function autoSaveIfEnabled() {
+    if (settings.autoSave) saveGame(state);
+  }
+
+  function applySettingsToUi() {
+    const l = lang();
+    if (typeof document !== 'undefined') document.documentElement.lang = l;
+    homeLink.textContent = `← ${t(l, 'btnHome')}`;
+    pillSpan.textContent = t(l, 'pillSubtitle');
+    const qSum = getQuestSummary(state);
+    btnQuests.textContent = qSum.claimable > 0
+      ? `★ ${t(l, 'btnQuests')} (+${qSum.claimable})`
+      : t(l, 'btnQuests');
+    btnQuests.classList.toggle('mg-btn--gold', qSum.claimable > 0);
+    btnSettings.textContent = `⚙ ${t(l, 'btnSettings')}`;
+    btnSave.textContent = t(l, 'btnSave');
+    const inFs = typeof document !== 'undefined' && Boolean(document.fullscreenElement);
+    btnFull.textContent = inFs ? t(l, 'btnExitFullscreen') : t(l, 'btnFullscreen');
+    modalClose.textContent = t(l, 'closeEsc');
+    hintLeft.textContent = t(l, 'hintsKeys');
+    hintRight.textContent = t(l, 'hintsSave');
+
+    // Visibilidade do D-Pad virtual via classes CSS (zero inline style!)
+    shell.classList.toggle('mg-dpad-hidden', settings.showDpad === 'hidden');
+    shell.classList.toggle('mg-dpad-always', settings.showDpad === 'always');
+    shell.classList.toggle('mg-reduced-motion', Boolean(settings.reducedMotion));
+
+    sound.applySettings(settings);
+    renderDeck();
   }
 
   function openModal(title, renderFn) {
+    if (modalBody._mgKeyListener) {
+      window.removeEventListener('keydown', modalBody._mgKeyListener, true);
+      modalBody._mgKeyListener = null;
+    }
     modalTitle.textContent = title;
     modalBody.textContent = '';
     renderFn(modalBody);
@@ -174,24 +236,61 @@ export function mountMagnumon(container) {
   }
 
   function closeModal() {
+    if (modalBody._mgKeyListener) {
+      window.removeEventListener('keydown', modalBody._mgKeyListener, true);
+      modalBody._mgKeyListener = null;
+    }
     modal.classList.remove('is-open');
     modalBody.textContent = '';
-    renderDeck();
+    applySettingsToUi();
   }
 
   const isModalOpen = () => modal.classList.contains('is-open');
 
-  // === DIÁLOGOS ===
+  function toggleFullscreen() {
+    if (typeof document === 'undefined') return;
+    if (!document.fullscreenElement) {
+      (shell.requestFullscreen || document.documentElement.requestFullscreen)?.call(shell).catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  }
+
+  // === DIÁLOGOS COM TYPEWRITER SUAVE ===
   function say(lines, after = null) {
     dialogueQueue = Array.isArray(lines) ? [...lines] : [lines];
     dialogueAfter = after;
+    dialogueShown = settings.textSpeed === 'fast' ? 9999 : 0;
+    dialogueTickAcc = 0;
     renderDeck();
+  }
+
+  function stepDialogueTypewriter() {
+    if (!dialogueQueue.length) return;
+    const full = dialogueQueue[0] || '';
+    if (dialogueShown >= full.length) return;
+    const charsPerFrame = settings.textSpeed === 'fast' ? 999 : settings.textSpeed === 'slow' ? 1 : 2.5;
+    dialogueTickAcc += charsPerFrame;
+    if (dialogueTickAcc >= 1) {
+      const add = Math.floor(dialogueTickAcc);
+      dialogueTickAcc -= add;
+      dialogueShown = Math.min(full.length, dialogueShown + add);
+      logEl.textContent = full.slice(0, dialogueShown);
+    }
   }
 
   function advanceDialogue() {
     if (!dialogueQueue.length) return false;
+    const full = dialogueQueue[0] || '';
+    if (dialogueShown < full.length) {
+      dialogueShown = full.length;
+      logEl.textContent = full;
+      return true;
+    }
     sound.sfx('select');
     dialogueQueue.shift();
+    dialogueShown = settings.textSpeed === 'fast' ? 9999 : 0;
+    dialogueTickAcc = 0;
     if (!dialogueQueue.length && dialogueAfter) {
       const cb = dialogueAfter;
       dialogueAfter = null;
@@ -205,25 +304,29 @@ export function mountMagnumon(container) {
   function startFromTitle(forceNew = false) {
     sound.ensure();
     sound.sfx('confirm');
+    const l = lang();
     if (forceNew || !state.started || !state.party.length) {
       state = createNewState();
       animPos.x = state.x; animPos.y = state.y;
       mode = 'starter';
       starterIdx = 0;
-      say([
-        'Prof. Magnus: Bem-vindo ao mundo aberto de Magnia! Aqui vivem 164 Magnumons divididos entre Espécies Leves e Desafiadoras!',
-        'Prof. Magnus: Escolha seu primeiro parceiro: Polvix (Água), Tauruno (Lutador) ou Besorvo (Inseto)!'
-      ]);
+      say(STORY_DIALOGUES.introLab[l] || STORY_DIALOGUES.introLab['pt-BR']);
     } else {
       animPos.x = state.x; animPos.y = state.y;
       mode = 'overworld';
       sound.playMusic('overworld');
-      say(`Bem-vindo de volta! Você tem ${state.badges.length}/8 Insígnias e ${state.dexCaught.length}/164 Magnumons capturados.`);
+      const activeQ = getActiveMainQuest(state);
+      say(t(l, 'welcomeBack', {
+        badges: state.badges.length,
+        caught: state.dexCaught.length,
+        objective: pickLang(l, activeQ.title, activeQ.titleEn)
+      }));
     }
-    renderDeck();
+    applySettingsToUi();
   }
 
   function confirmStarter() {
+    const l = lang();
     const starterId = STARTER_IDS[starterIdx];
     const sp = getSpecies(starterId);
     const mon = createMagnumon(starterId, 6);
@@ -231,35 +334,34 @@ export function mountMagnumon(container) {
     state.starterId = starterId;
     state.party = [mon];
     markCaught(state, starterId);
-    saveGame(state);
+    autoSaveIfEnabled();
     sound.sfx('catch');
     mode = 'overworld';
     sound.playMusic('overworld');
 
-    say([
-      `Você escolheu ${sp.name}! Ele entrou para sua equipe com golpes Ofensivo, Especial, Restauratório e Assistencial.`,
-      'Prof. Magnus: Receba também sua Magnudex, Mapa de Magnia, Botas Turbo e 10 M-Bolas!',
-      'Rival Kai: Ei! Eu também peguei um Magnumon com o Professor! Vou vencer os 8 Líderes de Ginásio e a Liga M antes de você — mas antes, vamos batalhar!'
-    ], () => {
-      const team = getRivalTeam(1, state.starterId).map(t => createMagnumon(t.id, t.lv));
+    const linesFn = STORY_DIALOGUES.afterStarter[l] || STORY_DIALOGUES.afterStarter['pt-BR'];
+    say(linesFn(sp.name), () => {
+      const team = getRivalTeam(1, state.starterId).map(it => createMagnumon(it.id, it.lv));
       startBattle({
         kind: 'rival',
         enemyTeam: team,
         trainer: {
-          id: 'rival_1', name: 'Rival Kai', rewardMoney: 450,
-          win: 'Kai: Boa luta! Mas não se empolgue — eu vou conquistar todas as 8 Insígnias primeiro! Nos vemos em Porto Maré!'
+          id: 'rival_1',
+          name: 'Rival Kai',
+          rewardMoney: 450,
+          win: STORY_DIALOGUES.rival1Win['pt-BR'],
+          winEn: STORY_DIALOGUES.rival1Win.en
         }
       });
     });
   }
 
-  // === SISTEMA DE BATALHA POR TURNOS ===
+  // === SISTEMA DE BATALHA POR TURNOS COM VFX ===
   function startBattle({ kind, enemyTeam, trainer = null, onComplete = null }) {
     const leadIdx = firstAliveIndex(state.party);
-    if (leadIdx < 0) {
-      healParty(state.party);
-    }
-    battle = createBattle({ kind, enemyTeam, trainer, onComplete });
+    if (leadIdx < 0) healParty(state.party);
+    const reg = getRegionAt(state.x, state.y);
+    battle = createBattle({ kind, enemyTeam, trainer, onComplete, regionBiome: reg.biome });
     battle.playerIndex = Math.max(0, firstAliveIndex(state.party));
     for (const em of enemyTeam) markSeen(state, em.speciesId);
 
@@ -268,12 +370,14 @@ export function mountMagnumon(container) {
     sound.sfx('encounter');
     sound.playMusic(kind === 'champion' || kind === 'quarteto' ? 'liga' : kind === 'gym' ? 'gym' : 'battle');
 
+    const l = lang();
     const firstEnemy = getActiveEnemy(battle);
+    const trainerName = trainer ? pickLang(l, trainer.name, trainer.nameEn) : '';
     const introMsg = kind === 'wild'
-      ? `Um ${firstEnemy.name} selvagem (Nv.${firstEnemy.level}) apareceu!`
+      ? t(l, 'wildAppear', { name: firstEnemy.name, lv: firstEnemy.level })
       : kind === 'legendary'
-        ? `O lendário ${firstEnemy.name} (#164) surgiu diante de você!`
-        : `${trainer.name} desafiou você com ${firstEnemy.name} (Nv.${firstEnemy.level})!`;
+        ? t(l, 'legendAppear', { name: firstEnemy.name })
+        : t(l, 'trainerChallenge', { trainer: trainerName, name: firstEnemy.name, lv: firstEnemy.level });
 
     logEl.textContent = introMsg;
     renderDeck();
@@ -284,28 +388,18 @@ export function mountMagnumon(container) {
     battleQueue = [...events];
     renderDeck();
 
-    const stepMs = fastBattle ? 420 : 880;
+    const stepMs = settings.battleSpeed === 2 ? 420 : 860;
+    const quality = getEffectiveQuality(settings);
+
     const next = () => {
       if (!battleQueue.length) {
-        battle.anim = null;
         if (onDone) onDone();
         return;
       }
       const ev = battleQueue.shift();
       logEl.textContent = ev.text || '';
       if (ev.sfx) sound.sfx(ev.sfx);
-      if (ev.anim) {
-        const col = ev.moveType ? TYPES[ev.moveType]?.color : '#ffe86b';
-        battle.anim = {
-          type: ev.anim === 'ofensivo' ? (ev.target === 'player' ? 'hit_player' : 'hit_enemy') : ev.anim,
-          target: ev.target || 'enemy',
-          color: ev.anim === 'restauratorio' ? '#4df593' : ev.anim === 'assistencial' ? '#5cb8ff' : col,
-          particles: ev.anim !== 'ofensivo',
-          timer: 26
-        };
-      } else if (ev.ballStyle) {
-        battle.anim = { type: 'ball', ballStyle: ev.ballStyle, timer: 30 };
-      }
+      triggerBattleVfx(battle, ev, quality);
       renderDeck();
       battleWaitResolve = setTimeout(next, stepMs);
     };
@@ -314,12 +408,13 @@ export function mountMagnumon(container) {
 
   function runPlayerMove(moveIndex) {
     if (!battle || battleSubmenu === 'busy') return;
+    const l = lang();
     const player = getActivePlayer(state, battle);
     const enemy = getActiveEnemy(battle);
     const slot = player.moves[moveIndex];
     if (!slot) return;
     if (slot.pp <= 0) {
-      showToast('Sem PP neste golpe! Use outro ou um Éter M.');
+      showToast(t(l, 'toastNoPp'));
       return;
     }
 
@@ -332,12 +427,16 @@ export function mountMagnumon(container) {
     const doTurn = (isPlayer) => {
       if (player.hp <= 0 || enemy.hp <= 0) return;
       if (isPlayer) {
-        const evs = executeMove(player, enemy, slot, battle.playerStages, battle.enemyStages);
-        evs.forEach(e => { e.target = (MOVES[slot.id].category === 'restauratorio' || MOVES[slot.id].category === 'assistencial') ? 'player' : 'enemy'; });
+        const evs = executeMove(player, enemy, slot, battle.playerStages, battle.enemyStages, Math.random, l);
+        const cat = MOVES[slot.id].category;
+        const selfMove = cat === 'restauratorio' || cat === 'assistencial';
+        evs.forEach(e => { e.target = (e.selfTarget || selfMove) ? 'player' : 'enemy'; });
         events.push(...evs);
       } else {
-        const evs = executeMove(enemy, player, enemySlot, battle.enemyStages, battle.playerStages);
-        evs.forEach(e => { e.target = (MOVES[enemySlot.id].category === 'restauratorio' || MOVES[enemySlot.id].category === 'assistencial') ? 'enemy' : 'player'; });
+        const evs = executeMove(enemy, player, enemySlot, battle.enemyStages, battle.playerStages, Math.random, l);
+        const cat = MOVES[enemySlot.id].category;
+        const selfMove = cat === 'restauratorio' || cat === 'assistencial';
+        evs.forEach(e => { e.target = (e.selfTarget || selfMove) ? 'enemy' : 'player'; });
         events.push(...evs);
       }
     };
@@ -345,10 +444,9 @@ export function mountMagnumon(container) {
     if (playerFirst) { doTurn(true); doTurn(false); }
     else { doTurn(false); doTurn(true); }
 
-    // Dano de fim de turno (Envenenado / Queimando)
-    const pDot = applyEndOfTurnStatus(player);
+    const pDot = applyEndOfTurnStatus(player, l);
     if (pDot) events.push({ ...pDot, target: 'player' });
-    const eDot = applyEndOfTurnStatus(enemy);
+    const eDot = applyEndOfTurnStatus(enemy, l);
     if (eDot) events.push({ ...eDot, target: 'enemy' });
 
     playBattleEvents(events, () => resolvePostTurn());
@@ -356,28 +454,32 @@ export function mountMagnumon(container) {
 
   function runEnemyOnlyTurn() {
     if (!battle) return;
+    const l = lang();
     const player = getActivePlayer(state, battle);
     const enemy = getActiveEnemy(battle);
     const enemySlot = chooseEnemyMove(enemy, player);
-    const events = executeMove(enemy, player, enemySlot, battle.enemyStages, battle.playerStages);
-    events.forEach(e => { e.target = (MOVES[enemySlot.id].category === 'restauratorio' || MOVES[enemySlot.id].category === 'assistencial') ? 'enemy' : 'player'; });
-    const pDot = applyEndOfTurnStatus(player);
+    const events = executeMove(enemy, player, enemySlot, battle.enemyStages, battle.playerStages, Math.random, l);
+    const cat = MOVES[enemySlot.id].category;
+    const selfMove = cat === 'restauratorio' || cat === 'assistencial';
+    events.forEach(e => { e.target = (e.selfTarget || selfMove) ? 'enemy' : 'player'; });
+    const pDot = applyEndOfTurnStatus(player, l);
     if (pDot) events.push({ ...pDot, target: 'player' });
-    const eDot = applyEndOfTurnStatus(enemy);
+    const eDot = applyEndOfTurnStatus(enemy, l);
     if (eDot) events.push({ ...eDot, target: 'enemy' });
     playBattleEvents(events, () => resolvePostTurn());
   }
 
   function resolvePostTurn() {
     if (!battle) return;
+    const l = lang();
     const player = getActivePlayer(state, battle);
     const enemy = getActiveEnemy(battle);
 
-    // 1. Inimigo caiu?
     if (enemy.hp <= 0) {
       const xpEvents = [
-        { text: `${enemy.name} foi derrotado!`, sfx: 'faint' },
-        ...awardVictoryXp(state, player, enemy, battle.kind !== 'wild' && battle.kind !== 'legendary')
+        { text: t(l, 'batDefeated', { name: enemy.name }), sfx: 'faint' },
+        ...awardVictoryXp(state, player, enemy, battle.kind !== 'wild' && battle.kind !== 'legendary', l)
+          .map(e => ({ ...e, target: 'player' }))
       ];
       playBattleEvents(xpEvents, () => {
         const nextEnemyIdx = battle.enemyTeam.findIndex(m => m.hp > 0);
@@ -385,7 +487,8 @@ export function mountMagnumon(container) {
           battle.enemyIndex = nextEnemyIdx;
           battle.enemyStages = { atk: 0, spAtk: 0, def: 0, spDef: 0, spd: 0 };
           const nextMon = getActiveEnemy(battle);
-          playBattleEvents([{ text: `${battle.trainer.name} enviou ${nextMon.name} (Nv.${nextMon.level})!` }], () => {
+          const trName = pickLang(l, battle.trainer.name, battle.trainer.nameEn);
+          playBattleEvents([{ text: t(l, 'batTrainerSent', { trainer: trName, name: nextMon.name, lv: nextMon.level }) }], () => {
             battleSubmenu = 'root';
             renderDeck();
           });
@@ -396,7 +499,6 @@ export function mountMagnumon(container) {
       return;
     }
 
-    // 2. Magnumon do jogador caiu?
     if (player.hp <= 0) {
       const nextAlive = firstAliveIndex(state.party);
       if (nextAlive < 0) {
@@ -407,8 +509,8 @@ export function mountMagnumon(container) {
       battle.playerStages = { atk: 0, spAtk: 0, def: 0, spDef: 0, spd: 0 };
       const sw = getActivePlayer(state, battle);
       playBattleEvents([
-        { text: `${player.name} ficou sem energia!`, sfx: 'faint' },
-        { text: `Vai, ${sw.name}!` }
+        { text: t(l, 'batFainted', { name: player.name }), sfx: 'faint' },
+        { text: t(l, 'batGoMon', { name: sw.name }) }
       ], () => {
         battleSubmenu = 'root';
         renderDeck();
@@ -418,11 +520,12 @@ export function mountMagnumon(container) {
 
     battle.turn++;
     battleSubmenu = 'root';
-    logEl.textContent = `O que ${player.name} vai fazer?`;
+    logEl.textContent = t(l, 'whatWillDo', { name: player.name });
     renderDeck();
   }
 
   function finishBattle(outcome) {
+    const l = lang();
     const finishedBattle = battle;
     battle = null;
     clearTimeout(battleWaitResolve);
@@ -435,8 +538,9 @@ export function mountMagnumon(container) {
       state.x = state.lastCenter.x;
       state.y = state.lastCenter.y;
       animPos.x = state.x; animPos.y = state.y;
-      saveGame(state);
-      say('Toda a sua equipe ficou sem energia! Você correu de volta ao Centro Magnumon e sua equipe foi totalmente restaurada.');
+      autoSaveIfEnabled();
+      applySettingsToUi();
+      say(t(l, 'teamWiped'));
       return;
     }
 
@@ -444,14 +548,15 @@ export function mountMagnumon(container) {
       if (finishedBattle.kind === 'legendary' && finishedBattle.trainer?.id) {
         state.defeated.push(finishedBattle.trainer.id);
       }
-      saveGame(state);
-      say('Captura registrada na Magnudex! Continue explorando Magnia.');
+      autoSaveIfEnabled();
+      applySettingsToUi();
+      say(t(l, 'capturedDone'));
       return;
     }
 
     if (outcome === 'fled') {
-      saveGame(state);
-      say('Você escapou em segurança!');
+      autoSaveIfEnabled();
+      say(t(l, 'fledSafe'));
       return;
     }
 
@@ -460,45 +565,50 @@ export function mountMagnumon(container) {
     const tr = finishedBattle.trainer;
     const msgs = [];
     if (tr) {
-      if (tr.win) msgs.push(tr.win);
+      const winLine = pickLang(l, tr.win, tr.winEn);
+      if (winLine) msgs.push(winLine);
       if (tr.rewardMoney) {
         state.money += tr.rewardMoney;
-        msgs.push(`Você recebeu M$${tr.rewardMoney}!`);
+        msgs.push(t(l, 'victoryMoney', { amount: tr.rewardMoney }));
       }
       if (tr.id && !state.defeated.includes(tr.id)) state.defeated.push(tr.id);
       if (finishedBattle.kind === 'gym' && tr.badgeId && !state.badges.includes(tr.badgeId)) {
         state.badges.push(tr.badgeId);
-        msgs.push(`Você conquistou a ${tr.badgeName}! (${state.badges.length}/8 Insígnias)`);
+        msgs.push(t(l, 'badgeEarned', { badge: pickLang(l, tr.badgeName, tr.badgeNameEn), count: state.badges.length }));
         if (tr.giftItem && !state.bag[tr.giftItem]) {
           addItem(state, tr.giftItem, 1);
-          msgs.push(`Item Chave recebido: ${ITEMS[tr.giftItem].name}!`);
+          msgs.push(t(l, 'keyItemEarned', { item: getItemName(ITEMS[tr.giftItem], l) }));
         }
         if (tr.giftBall) {
           addItem(state, tr.giftBall, 1);
-          msgs.push(`Prêmio especial recebido: 1× ${ITEMS[tr.giftBall].name}!`);
+          msgs.push(t(l, 'specialPrize', { item: getItemName(ITEMS[tr.giftBall], l) }));
         }
         if (state.badges.length === 8 && !state.bag.passe_liga_m) {
           addItem(state, 'passe_liga_m', 1);
-          msgs.push('Todas as 8 Insígnias conquistadas! O Passe da Liga M abriu as portas do Palácio ao norte!');
+          msgs.push(t(l, 'ligaUnlocked'));
         }
       }
     }
-    saveGame(state);
+    autoSaveIfEnabled();
+    applySettingsToUi();
 
     if (finishedBattle.onComplete) {
-      say(msgs.length ? msgs : ['Vitória!'], finishedBattle.onComplete);
+      say(msgs.length ? msgs : [t(l, 'victoryDefault')], finishedBattle.onComplete);
     } else {
-      say(msgs.length ? msgs : ['Vitória! Sua equipe ficou mais forte!']);
+      say(msgs.length ? msgs : [t(l, 'victoryDefault')]);
     }
   }
 
-  // === DESAFIO COMPLETO DA LIGA M (QUARTETO DOS MAGNUM -> RIVAL KAI) ===
+  // === DESAFIO DA LIGA M (QUARTETO DOS MAGNUM -> CAMPEÃO KAI) ===
   function launchLigaStep(stepIndex) {
+    const l = lang();
     ligaStep = stepIndex;
     if (stepIndex < QUARTETO_MAGNUM.length) {
       const member = QUARTETO_MAGNUM[stepIndex];
-      const team = member.team.map(t => createMagnumon(t.id, t.lv));
-      say([`${member.title} — ${member.name}: "${member.intro}"`], () => {
+      const team = member.team.map(it => createMagnumon(it.id, it.lv));
+      const mTitle = pickLang(l, member.title, member.titleEn);
+      const mIntro = pickLang(l, member.intro, member.introEn);
+      say([`${mTitle} — ${member.name}: "${mIntro}"`], () => {
         startBattle({
           kind: 'quarteto',
           enemyTeam: team,
@@ -509,31 +619,28 @@ export function mountMagnumon(container) {
       return;
     }
 
-    // Batalha Final: Rival Kai (que já venceu os 8 ginásios e o Quarteto dos Magnum antes!)
-    const rivalTeam = getRivalTeam(4, state.starterId).map(t => createMagnumon(t.id, t.lv));
-    say([
-      'SALA DO CAMPEÃO DA LIGA M...',
-      'Rival Kai: Sabia que você chegaria! Eu derrotei todos os 8 Líderes de Ginásio e venci o Quarteto dos Magnum antes de você!',
-      'Rival Kai: Esta é a batalha final pelo título de Mestre dos Magnumons! Vamos dar tudo de nós!'
-    ], () => {
+    const rivalTeam = getRivalTeam(4, state.starterId).map(it => createMagnumon(it.id, it.lv));
+    say(STORY_DIALOGUES.championIntro[l] || STORY_DIALOGUES.championIntro['pt-BR'], () => {
       startBattle({
         kind: 'champion',
         enemyTeam: rivalTeam,
         trainer: {
           id: 'liga_rival_final',
           name: 'Campeão Rival Kai',
+          nameEn: 'Champion Rival Kai',
           rewardMoney: 15000,
-          win: 'Rival Kai: Incrível... Você superou até a minha equipe! Você provou ser o verdadeiro Mestre dos Magnumons!'
+          win: STORY_DIALOGUES.championWin['pt-BR'],
+          winEn: STORY_DIALOGUES.championWin.en
         },
         onComplete: () => {
           ligaStep = -1;
           state.champion = true;
           state.hallOfFameTeam = state.party.map(m => ({ speciesId: m.speciesId, name: m.name, level: m.level }));
           healParty(state.party);
-          saveGame(state);
+          autoSaveIfEnabled();
           mode = 'hall';
           sound.sfx('victory');
-          renderDeck();
+          applySettingsToUi();
         }
       });
     });
@@ -551,77 +658,87 @@ export function mountMagnumon(container) {
 
     const target = findInteractionTarget(state);
     if (!target) return;
+    const l = lang();
     sound.sfx('confirm');
 
     if (target.kind === 'sign') {
-      say(target.text);
+      say(pickLang(l, target.text, target.textEn));
       return;
     }
 
     if (target.kind === 'lab') {
       const dex = getDexSummary(state);
-      say([
-        `Prof. Magnus: Excelente jornada! Sua Magnudex registra ${dex.caught}/164 Magnumons (${dex.levesCaught}/82 Leves e ${dex.desafiadoresCaught}/82 Desafiadores).`,
-        'Prof. Magnus: Lembre-se de usar os 4 tipos de golpe — Ofensivo, Especial, Restauratório e Assistencial — e conquistar as 8 Insígnias para entrar na Liga M!'
-      ]);
+      const fn = STORY_DIALOGUES.labProgress[l] || STORY_DIALOGUES.labProgress['pt-BR'];
+      say(fn(dex, state.badges.length, state.champion));
       return;
     }
 
     if (target.kind === 'center') {
       healParty(state.party);
       state.lastCenter = { x: state.x, y: state.y };
-      saveGame(state);
+      autoSaveIfEnabled();
       sound.sfx('heal');
-      say([
-        `${target.name}: Seus Magnumons foram 100% curados (HP, PP e status)!`,
-        'Abrindo o Box PC para organizar sua equipe e os Magnumons capturados...'
-      ], () => openTeamAndBoxModal());
+      const cName = pickLang(l, target.name, target.nameEn);
+      say(
+        l === 'en'
+          ? [`${cName}: Your Magnumons were 100% healed (HP, PP and status)!`, 'Opening Box PC to manage your Party and captured Magnumons...']
+          : [`${cName}: Seus Magnumons foram 100% curados (HP, PP e status)!`, 'Abrindo o Box PC para organizar sua equipe e os Magnumons capturados...'],
+        () => openTeamAndBoxModal()
+      );
       return;
     }
 
     if (target.kind === 'mart') {
-      openShopModal(target.name);
+      openShopModal(pickLang(l, target.name, target.nameEn));
       return;
     }
 
     if (target.kind === 'gym') {
       const already = state.badges.includes(target.badgeId);
+      const gName = pickLang(l, target.name, target.nameEn);
+      const bName = pickLang(l, target.badgeName, target.badgeNameEn);
       const intro = already
-        ? `${target.name}: Você já conquistou a ${target.badgeName}! Quer treinar uma revanche?`
-        : `${target.name} (${TYPES[target.type].name}): "${target.intro}"`;
+        ? (l === 'en' ? `${gName}: You already hold the ${bName}! Ready for a friendly rematch?` : `${gName}: Você já conquistou a ${bName}! Quer treinar uma revanche?`)
+        : `${gName} (${TYPES[target.type].name}): "${pickLang(l, target.intro, target.introEn)}"`;
       say([intro], () => {
-        const team = target.team.map(t => createMagnumon(t.id, t.lv));
+        const team = target.team.map(it => createMagnumon(it.id, it.lv));
         startBattle({ kind: 'gym', enemyTeam: team, trainer: target });
       });
       return;
     }
 
     if (target.kind === 'trainer') {
+      const tName = pickLang(l, target.name, target.nameEn);
       if (state.defeated.includes(target.id)) {
-        say(`${target.name}: Você já me venceu antes! Continue firme rumo à Liga M!`);
+        say(l === 'en' ? `${tName}: You already beat me! Keep pushing toward Liga M!` : `${tName}: Você já me venceu antes! Continue firme rumo à Liga M!`);
         return;
       }
-      say([`${target.name}: "${target.intro}"`], () => {
-        const team = target.team.map(t => createMagnumon(t.id, t.lv));
+      say([`${tName}: "${pickLang(l, target.intro, target.introEn)}"`], () => {
+        const team = target.team.map(it => createMagnumon(it.id, it.lv));
         startBattle({ kind: 'trainer', enemyTeam: team, trainer: target });
       });
       return;
     }
 
     if (target.kind === 'rival') {
-      say([`Rival Kai: "${target.intro}"`], () => {
-        const team = getRivalTeam(target.stage, state.starterId).map(t => createMagnumon(t.id, t.lv));
+      say([`Rival Kai: "${pickLang(l, target.intro, target.introEn)}"`], () => {
+        const team = getRivalTeam(target.stage, state.starterId).map(it => createMagnumon(it.id, it.lv));
         startBattle({ kind: 'rival', enemyTeam: team, trainer: target });
       });
       return;
     }
 
     if (target.kind === 'legendary') {
-      say(['Uma aura cósmica envolve a Ilha dos Desafiadores... Magnumius (#164) despertou!'], () => {
+      say(STORY_DIALOGUES.legendaryIntro[l] || STORY_DIALOGUES.legendaryIntro['pt-BR'], () => {
         startBattle({
           kind: 'legendary',
           enemyTeam: [createMagnumon(target.speciesId, target.level)],
-          trainer: { id: target.id, name: target.name, win: 'Magnumius reconheceu sua força!' }
+          trainer: {
+            id: target.id,
+            name: target.name,
+            win: STORY_DIALOGUES.legendaryWin['pt-BR'],
+            winEn: STORY_DIALOGUES.legendaryWin.en
+          }
         });
       });
       return;
@@ -629,21 +746,20 @@ export function mountMagnumon(container) {
 
     if (target.kind === 'liga') {
       if (state.badges.length < 8) {
-        say(`Guardião da Liga M: Você possui ${state.badges.length}/8 Insígnias. Derrote todos os 8 Líderes de Ginásio para liberar a Liga M e enfrentar o Quarteto dos Magnum!`);
+        const lockFn = STORY_DIALOGUES.ligaLocked[l] || STORY_DIALOGUES.ligaLocked['pt-BR'];
+        say(lockFn(state.badges.length));
         return;
       }
-      say([
-        'Guardião da Liga M: Parabéns! Você reuniu todas as 8 Insígnias e o Passe da Liga M!',
-        'Guardião da Liga M: Seu rival Kai já passou por aqui e derrotou o Quarteto dos Magnum antes de você. Prepare-se: serão 4 batalhas seguidas contra o Quarteto dos Magnum e depois a grande final!'
-      ], () => launchLigaStep(0));
+      say(STORY_DIALOGUES.ligaIntro[l] || STORY_DIALOGUES.ligaIntro['pt-BR'], () => launchLigaStep(0));
     }
   }
 
   function executeFastTravel() {
+    const l = lang();
     const destinations = REGIONS.filter(r => r.fastTravel);
     const dest = destinations[mapIdx % destinations.length];
     if (!state.visitedRegions.includes(dest.id)) {
-      showToast('Explore esta região a pé primeiro para liberar viagem rápida!');
+      showToast(t(l, 'toastExploreFirst'));
       sound.sfx('cancel');
       return;
     }
@@ -652,20 +768,111 @@ export function mountMagnumon(container) {
     animPos.x = state.x; animPos.y = state.y;
     mode = 'overworld';
     sound.sfx('confirm');
-    saveGame(state);
-    say(`Viagem rápida concluída para ${dest.name}!`);
+    autoSaveIfEnabled();
+    say(t(l, 'toastFastTravel', { region: getRegionName(dest, l) }));
   }
 
-  // === MODAIS RICOS: MAGNUDEX (164), EQUIPE/BOX PC, MOCHILA (3 CATEGORIAS), LOJA, INSÍGNIAS ===
+  // === MODAIS: CONFIGURAÇÕES, MISSÕES, MAGNUDEX, EQUIPE/BOX, MOCHILA, LOJA, INSÍGNIAS ===
+  function openSettingsModal() {
+    const l = lang();
+    openModal(t(l, 'settingsTitle'), (body) => {
+      renderSettingsBody(body, {
+        settings,
+        activeTab: settingsTab,
+        onTabChange: (tab) => { settingsTab = tab; },
+        onChange: () => {
+          modalTitle.textContent = t(lang(), 'settingsTitle');
+          applySettingsToUi();
+        },
+        onToggleFullscreen: () => toggleFullscreen(),
+        isFullscreen: typeof document !== 'undefined' && Boolean(document.fullscreenElement),
+        onResetSave: () => {
+          clearSave();
+          state = createNewState();
+          animPos.x = state.x; animPos.y = state.y;
+          closeModal();
+          mode = 'title';
+          showToast(t(lang(), 'toastSaveCleared'));
+          applySettingsToUi();
+        }
+      });
+    });
+  }
+
+  function openQuestsModal() {
+    const l = lang();
+    openModal(t(l, 'modalQuestsTitle'), (body) => {
+      body.append(el('strong', '', t(l, 'questsMainHeading')));
+      const mainList = el('div', 'mg-quest-list');
+      let foundActive = false;
+      for (const q of MAIN_QUESTS) {
+        const res = q.check(state);
+        const isCurrent = !res.done && !foundActive;
+        if (isCurrent) foundActive = true;
+        const card = el('div', `mg-card ${isCurrent ? 'mg-card--gold' : ''}`);
+        const head = el('div', 'mg-setting-row');
+        head.append(
+          el('strong', '', `${res.done ? '★ ' : isCurrent ? '▶ ' : '○ '}${pickLang(l, q.title, q.titleEn)}`),
+          el('span', `mg-pill ${res.done ? 'mg-pill--restauratorio' : isCurrent ? 'mg-pill--desafiador' : ''}`,
+            res.done ? t(l, 'questDone') : isCurrent ? t(l, 'questActive') : t(l, 'questLocked'))
+        );
+        card.append(
+          head,
+          el('div', 'mg-muted', pickLang(l, q.desc, q.descEn)),
+          el('div', 'mg-muted', `📍 ${pickLang(l, q.hint, q.hintEn)}`)
+        );
+        mainList.append(card);
+      }
+      body.append(mainList);
+
+      body.append(el('strong', 'mg-mt', t(l, 'questsSideHeading')));
+      const sideGrid = el('div', 'mg-grid mg-mt-sm');
+      const claimed = new Set(state.claimedQuests || []);
+      for (const sq of SIDE_QUESTS) {
+        const p = sq.progress(state);
+        const ready = p.cur >= p.max;
+        const isClaimed = claimed.has(sq.id);
+        const card = el('div', `mg-card ${ready && !isClaimed ? 'mg-card--gold' : ''}`);
+        card.append(
+          el('strong', '', pickLang(l, sq.title, sq.titleEn)),
+          el('div', 'mg-muted', pickLang(l, sq.desc, sq.descEn)),
+          el('div', 'mg-muted', `${p.cur}/${p.max} · 🎁 ${pickLang(l, sq.rewardText, sq.rewardTextEn)}`)
+        );
+        if (isClaimed) {
+          card.append(el('span', 'mg-pill mg-pill--restauratorio', t(l, 'questClaimed')));
+        } else if (ready) {
+          const btn = el('button', 'mg-btn mg-btn--gold', t(l, 'questClaim'));
+          btn.type = 'button';
+          btn.addEventListener('click', () => {
+            const reward = claimSideQuest(state, sq.id);
+            if (reward) {
+              sound.sfx('quest');
+              autoSaveIfEnabled();
+              showToast(t(l, 'toastQuestClaimed', { reward: pickLang(l, reward.rewardText, reward.rewardTextEn) }));
+              applySettingsToUi();
+              openQuestsModal();
+            }
+          });
+          card.append(btn);
+        } else {
+          card.append(el('span', 'mg-pill', `${p.cur}/${p.max}`));
+        }
+        sideGrid.append(card);
+      }
+      body.append(sideGrid);
+    });
+  }
+
   function openDexModal(filter = 'all') {
+    const l = lang();
     const sum = getDexSummary(state);
-    openModal(`MAGNUDEX — ${sum.caught}/164 CAPTURADOS (Leves ${sum.levesCaught}/82 · Desafiadores ${sum.desafiadoresCaught}/82)`, (body) => {
+    openModal(t(l, 'modalDexTitle', { caught: sum.caught, leves: sum.levesCaught, hard: sum.desafiadoresCaught }), (body) => {
       const tabs = el('div', 'mg-tabs');
       const opts = [
-        ['all', 'Todos (164)'],
-        ['leve', 'Espécies Leves (82)'],
-        ['desafiador', 'Desafiadores (82)'],
-        ['caught', `Capturados (${sum.caught})`]
+        ['all', t(l, 'dexTabAll')],
+        ['leve', t(l, 'dexTabLeve')],
+        ['desafiador', t(l, 'dexTabHard')],
+        ['caught', t(l, 'dexTabCaught', { count: sum.caught })]
       ];
       for (const [key, label] of opts) {
         const b = el('button', `mg-btn ${filter === key ? 'mg-btn--active' : ''}`, label);
@@ -690,28 +897,23 @@ export function mountMagnumon(container) {
         const seen = seenSet.has(sp.id);
         const card = el('div', `mg-card ${caught ? 'mg-card--gold' : ''}`);
         const row = el('div', 'mg-card-row');
-        if (seen || caught) {
-          row.append(renderSpriteToCanvas(sp, 44));
-        } else {
-          row.append(el('div', 'mg-sprite-thumb', ''));
-        }
+        if (seen || caught) row.append(renderSpriteToCanvas(sp, 44));
+        else row.append(el('div', 'mg-sprite-thumb', ''));
         const info = el('div');
         info.append(
           el('strong', '', `#${String(sp.id).padStart(3, '0')} ${seen || caught ? sp.name : '???'}`),
-          el('div', 'mg-muted', `${sp.types.map(t => TYPES[t].name).join('/')} · ${sp.biome.toUpperCase()}`)
+          el('div', 'mg-muted', `${sp.types.map(tp => TYPES[tp].name).join('/')} · ${sp.biome.toUpperCase()}`)
         );
         const pills = el('div');
         pills.append(
-          el('span', `mg-pill mg-pill--${sp.group}`, sp.group === 'desafiador' ? 'DESAFIADOR' : 'LEVE'),
+          el('span', `mg-pill mg-pill--${sp.group}`, t(l, `group_${sp.group}`)),
           ' ',
-          el('span', 'mg-pill', caught ? '★ CAPTURADO' : seen ? 'VISTO' : 'NÃO VISTO')
+          el('span', 'mg-pill', caught ? t(l, 'dexCaught') : seen ? t(l, 'dexSeen') : t(l, 'dexUnseen'))
         );
         info.append(pills);
         row.append(info);
         card.append(row);
-        if (seen || caught) {
-          card.append(el('div', 'mg-muted', sp.desc));
-        }
+        if (seen || caught) card.append(el('div', 'mg-muted', sp.desc));
         grid.append(card);
       }
       body.append(grid);
@@ -719,10 +921,11 @@ export function mountMagnumon(container) {
   }
 
   function openBagModal(tab = 'comum') {
-    openModal('MOCHILA — ITENS COMUNS, M-BOLAS E ITENS CHAVE', (body) => {
+    const l = lang();
+    openModal(t(l, 'modalBagTitle'), (body) => {
       const tabs = el('div', 'mg-tabs');
       for (const cat of Object.values(ITEM_CATEGORIES)) {
-        const b = el('button', `mg-btn ${tab === cat.id ? 'mg-btn--active' : ''}`, cat.name);
+        const b = el('button', `mg-btn ${tab === cat.id ? 'mg-btn--active' : ''}`, pickLang(l, cat.name, cat.nameEn));
         b.type = 'button';
         b.addEventListener('click', () => openBagModal(cat.id));
         tabs.append(b);
@@ -734,7 +937,7 @@ export function mountMagnumon(container) {
         .filter(([id, qty]) => qty > 0 && ITEMS[id]?.category === tab);
 
       if (!owned.length) {
-        body.append(el('p', 'mg-muted', 'Nenhum item nesta categoria. Visite um M-Mart nas cidades!'));
+        body.append(el('p', 'mg-muted', t(l, 'bagEmpty')));
         return;
       }
 
@@ -742,35 +945,35 @@ export function mountMagnumon(container) {
         const item = ITEMS[id];
         const card = el('div', 'mg-card');
         card.append(
-          el('strong', '', `${item.name} ×${qty}`),
-          el('div', 'mg-muted', item.desc)
+          el('strong', '', `${getItemName(item, l)} ×${qty}`),
+          el('div', 'mg-muted', getItemDesc(item, l))
         );
         if (tab === 'comum' && state.party.length) {
           const useRow = el('div', 'mg-quick-bar');
           for (const mon of state.party) {
-            const btn = el('button', 'mg-btn', `Usar em ${mon.name} (${mon.hp}/${mon.maxHp})`);
+            const btn = el('button', 'mg-btn', t(l, 'bagUseOn', { name: mon.name, hp: mon.hp, max: mon.maxHp }));
             btn.type = 'button';
             btn.addEventListener('click', () => {
-              const res = applyCommonItem(state, id, mon);
+              const res = applyCommonItem(state, id, mon, l);
               showToast(res.text);
-              if (res.ok) { sound.sfx('heal'); saveGame(state); openBagModal(tab); }
+              if (res.ok) { sound.sfx('heal'); autoSaveIfEnabled(); openBagModal(tab); }
               else sound.sfx('cancel');
             });
             useRow.append(btn);
           }
           card.append(useRow);
         } else if (id === 'magnudex') {
-          const btn = el('button', 'mg-btn mg-btn--gold', 'Abrir Magnudex');
+          const btn = el('button', 'mg-btn mg-btn--gold', 'Magnudex');
           btn.type = 'button';
           btn.addEventListener('click', () => openDexModal('all'));
           card.append(btn);
         } else if (id === 'mapa_magnia') {
-          const btn = el('button', 'mg-btn mg-btn--gold', 'Abrir Mapa de Magnia');
+          const btn = el('button', 'mg-btn mg-btn--gold', t(l, 'quickMap'));
           btn.type = 'button';
           btn.addEventListener('click', () => { closeModal(); mode = 'worldmap'; renderDeck(); });
           card.append(btn);
         } else if (id === 'porta_insignias') {
-          const btn = el('button', 'mg-btn mg-btn--gold', 'Ver 8 Insígnias');
+          const btn = el('button', 'mg-btn mg-btn--gold', t(l, 'quickBadges', { count: state.badges.length }));
           btn.type = 'button';
           btn.addEventListener('click', () => openBadgesModal());
           card.append(btn);
@@ -782,8 +985,9 @@ export function mountMagnumon(container) {
   }
 
   function openTeamAndBoxModal() {
-    openModal(`EQUIPE (${state.party.length}/6) & BOX PC (${state.box.length} guardados)`, (body) => {
-      body.append(el('strong', '', 'Equipe Ativa (até 6 Magnumons)'));
+    const l = lang();
+    openModal(t(l, 'modalTeamTitle', { party: state.party.length, box: state.box.length }), (body) => {
+      body.append(el('strong', '', t(l, 'teamActiveHeading')));
       const pGrid = el('div', 'mg-grid');
       state.party.forEach((mon, idx) => {
         const sp = getSpecies(mon.speciesId);
@@ -792,32 +996,32 @@ export function mountMagnumon(container) {
         row.append(renderSpriteToCanvas(sp, 44));
         const info = el('div');
         info.append(
-          el('strong', '', `${mon.name} Nv.${mon.level}`),
+          el('strong', '', `${mon.name} ${l === 'en' ? 'Lv.' : 'Nv.'}${mon.level}`),
           el('div', 'mg-muted', `HP ${mon.hp}/${mon.maxHp}${mon.status ? ' · ' + STATUS_EFFECTS[mon.status].short : ''}`),
-          el('span', `mg-pill mg-pill--${sp.group}`, sp.group.toUpperCase())
+          el('span', `mg-pill mg-pill--${sp.group}`, t(l, `group_${sp.group}`))
         );
         row.append(info);
         card.append(row);
-        card.append(el('div', 'mg-muted', 'Golpes: ' + mon.moves.map(m => MOVES[m.id]?.name).join(', ')));
+        card.append(el('div', 'mg-muted', t(l, 'teamMovesLabel') + mon.moves.map(m => getMoveName(MOVES[m.id], l)).join(', ')));
         const acts = el('div', 'mg-quick-bar');
         if (idx > 0) {
-          const lead = el('button', 'mg-btn mg-btn--primary', 'Colocar 1º');
+          const lead = el('button', 'mg-btn mg-btn--primary', t(l, 'teamSetLead'));
           lead.type = 'button';
           lead.addEventListener('click', () => {
             const [picked] = state.party.splice(idx, 1);
             state.party.unshift(picked);
-            saveGame(state);
+            autoSaveIfEnabled();
             openTeamAndBoxModal();
           });
           acts.append(lead);
         }
         if (state.party.length > 1) {
-          const toBox = el('button', 'mg-btn', 'Guardar no Box');
+          const toBox = el('button', 'mg-btn', t(l, 'teamToBox'));
           toBox.type = 'button';
           toBox.addEventListener('click', () => {
             const [removed] = state.party.splice(idx, 1);
             state.box.push(removed);
-            saveGame(state);
+            autoSaveIfEnabled();
             openTeamAndBoxModal();
           });
           acts.append(toBox);
@@ -828,7 +1032,7 @@ export function mountMagnumon(container) {
       body.append(pGrid);
 
       if (state.box.length) {
-        body.append(el('p', '', ''), el('strong', '', `Box PC (${state.box.length} Magnumons armazenados)`));
+        body.append(el('p', '', ''), el('strong', '', t(l, 'teamBoxHeading', { count: state.box.length })));
         const bGrid = el('div', 'mg-grid');
         state.box.forEach((mon, idx) => {
           const sp = getSpecies(mon.speciesId);
@@ -836,16 +1040,16 @@ export function mountMagnumon(container) {
           const row = el('div', 'mg-card-row');
           row.append(renderSpriteToCanvas(sp, 40));
           const info = el('div');
-          info.append(el('strong', '', `${mon.name} Nv.${mon.level}`), el('div', 'mg-muted', `#${String(sp.id).padStart(3, '0')} · ${sp.group}`));
+          info.append(el('strong', '', `${mon.name} ${l === 'en' ? 'Lv.' : 'Nv.'}${mon.level}`), el('div', 'mg-muted', `#${String(sp.id).padStart(3, '0')} · ${t(l, `group_${sp.group}`)}`));
           row.append(info);
           card.append(row);
           if (state.party.length < 6) {
-            const take = el('button', 'mg-btn mg-btn--gold', 'Trazer p/ Equipe');
+            const take = el('button', 'mg-btn mg-btn--gold', t(l, 'teamTake'));
             take.type = 'button';
             take.addEventListener('click', () => {
               const [picked] = state.box.splice(idx, 1);
               state.party.push(picked);
-              saveGame(state);
+              autoSaveIfEnabled();
               openTeamAndBoxModal();
             });
             card.append(take);
@@ -858,35 +1062,36 @@ export function mountMagnumon(container) {
   }
 
   function openShopModal(shopName) {
-    openModal(`${shopName} — Saldo: M$${state.money}`, (body) => {
+    const l = lang();
+    openModal(t(l, 'modalShopTitle', { shop: shopName, money: state.money }), (body) => {
       const grid = el('div', 'mg-grid');
       for (const entry of SHOP_CATALOG) {
         const item = ITEMS[entry.id];
         const unlocked = state.badges.length >= entry.minBadges;
         const card = el('div', 'mg-card');
         card.append(
-          el('strong', '', `${item.name} — M$${item.price}`),
-          el('div', 'mg-muted', `${item.desc} (Na mochila: ${state.bag[item.id] || 0})`)
+          el('strong', '', `${getItemName(item, l)} — M$${item.price}`),
+          el('div', 'mg-muted', `${getItemDesc(item, l)} (${t(l, 'shopOwned', { n: state.bag[item.id] || 0 })})`)
         );
         if (unlocked) {
-          const buy = el('button', 'mg-btn mg-btn--primary', `Comprar 1 (M$${item.price})`);
+          const buy = el('button', 'mg-btn mg-btn--primary', t(l, 'shopBuy', { price: item.price }));
           buy.type = 'button';
           buy.addEventListener('click', () => {
             if (state.money < item.price) {
-              showToast('M-Moedas insuficientes!');
+              showToast(t(l, 'toastNoMoney'));
               sound.sfx('cancel');
               return;
             }
             state.money -= item.price;
             addItem(state, item.id, 1);
-            saveGame(state);
+            autoSaveIfEnabled();
             sound.sfx('confirm');
-            showToast(`Comprou 1× ${item.name}!`);
+            showToast(t(l, 'toastBought', { item: getItemName(item, l) }));
             openShopModal(shopName);
           });
           card.append(buy);
         } else {
-          card.append(el('span', 'mg-pill', `Requer ${entry.minBadges} Insígnias`));
+          card.append(el('span', 'mg-pill', t(l, 'shopRequires', { n: entry.minBadges })));
         }
         grid.append(card);
       }
@@ -895,10 +1100,11 @@ export function mountMagnumon(container) {
   }
 
   function openBadgesModal() {
-    openModal(`PORTA-INSÍGNIAS & JORNADA (${state.badges.length}/8)`, (body) => {
+    const l = lang();
+    openModal(t(l, 'modalBadgesTitle', { count: state.badges.length }), (body) => {
       const statusText = state.champion
-        ? '★ TÍTULO CONQUISTADO: MESTRE DOS MAGNUMONS! (Quarteto dos Magnum + Rival Kai vencidos na Liga M)'
-        : `Objetivo: Conquistar as 8 Insígnias (${state.badges.length}/8), derrotar o Quarteto dos Magnum e vencer o Rival Kai na Liga M.`;
+        ? t(l, 'badgesChampion')
+        : t(l, 'badgesGoal', { count: state.badges.length });
       body.append(el('p', 'mg-log', statusText));
 
       const grid = el('div', 'mg-grid');
@@ -906,37 +1112,25 @@ export function mountMagnumon(container) {
         const won = state.badges.includes(g.badgeId);
         const card = el('div', `mg-card ${won ? 'mg-card--gold' : ''}`);
         card.append(
-          el('strong', '', `${won ? '★ ' : '○ '}${g.badgeName}`),
-          el('div', 'mg-muted', `${g.name} · Tipo ${TYPES[g.type].name}`),
-          el('div', 'mg-muted', `Cidade: ${g.city}`)
+          el('strong', '', `${won ? '★ ' : '○ '}${pickLang(l, g.badgeName, g.badgeNameEn)}`),
+          el('div', 'mg-muted', `${pickLang(l, g.name, g.nameEn)} · ${TYPES[g.type].name}`),
+          el('div', 'mg-muted', g.city)
         );
         grid.append(card);
       }
       body.append(grid);
-
-      const tools = el('div', 'mg-quick-bar mg-mt');
-      const resetBtn = el('button', 'mg-btn mg-btn--danger', 'Reiniciar Jornada (Novo Save)');
-      resetBtn.type = 'button';
-      resetBtn.addEventListener('click', () => {
-        clearSave();
-        state = createNewState();
-        closeModal();
-        mode = 'title';
-        showToast('Save apagado. Pronto para uma nova jornada!');
-        renderDeck();
-      });
-      tools.append(resetBtn);
-      body.append(tools);
     });
   }
 
-  // === ATUALIZAÇÃO DO PAINEL INFERIOR (DIÁLOGO / BATALHA / EXPLORAÇÃO) ===
+  // === PAINEL INFERIOR DE CONTROLE ===
   function renderDeck() {
+    const l = lang();
     controlsSlot.textContent = '';
 
     if (dialogueQueue.length) {
-      logEl.textContent = dialogueQueue[0];
-      const nextBtn = el('button', 'mg-btn mg-btn--gold', dialogueQueue.length > 1 ? 'Continuar ▶' : 'OK [Z/Enter]');
+      const full = dialogueQueue[0] || '';
+      logEl.textContent = full.slice(0, dialogueShown);
+      const nextBtn = el('button', 'mg-btn mg-btn--gold', dialogueQueue.length > 1 ? t(l, 'btnContinueDialog') : t(l, 'btnOkDialog'));
       nextBtn.type = 'button';
       nextBtn.addEventListener('click', () => advanceDialogue());
       controlsSlot.append(nextBtn);
@@ -944,25 +1138,29 @@ export function mountMagnumon(container) {
     }
 
     if (mode === 'title') {
-      logEl.textContent = 'Magnumon: capture 164 monstrinhos (82 Leves e 82 Desafiadores), vença os 8 Líderes de Ginásio, o Quarteto dos Magnum e seu Rival na Liga M!';
+      logEl.textContent = t(l, 'landingSubtitle');
       const bar = el('div', 'mg-quick-bar');
-      const playBtn = el('button', 'mg-btn mg-btn--gold', state.started ? 'Continuar Jornada' : 'Começar Aventura');
+      const playBtn = el('button', 'mg-btn mg-btn--gold', state.started ? t(l, 'btnContinueAdv') : t(l, 'btnStartAdv'));
       playBtn.type = 'button';
       playBtn.addEventListener('click', () => startFromTitle(false));
       bar.append(playBtn);
       if (state.started) {
-        const newBtn = el('button', 'mg-btn', 'Nova Jornada');
+        const newBtn = el('button', 'mg-btn', t(l, 'btnNewJourney'));
         newBtn.type = 'button';
         newBtn.addEventListener('click', () => startFromTitle(true));
         bar.append(newBtn);
       }
+      const setBtn = el('button', 'mg-btn', `⚙ ${t(l, 'btnSettings')}`);
+      setBtn.type = 'button';
+      setBtn.addEventListener('click', () => openSettingsModal());
+      bar.append(setBtn);
       controlsSlot.append(bar);
       return;
     }
 
     if (mode === 'starter') {
       const sp = getSpecies(STARTER_IDS[starterIdx]);
-      logEl.textContent = `Inicial selecionado: ${sp.name} (${TYPES[sp.types[0]].name}) — ${sp.desc}`;
+      logEl.textContent = `${sp.name} (${TYPES[sp.types[0]].name}) — ${sp.desc}`;
       const bar = el('div', 'mg-quick-bar');
       STARTER_IDS.forEach((id, i) => {
         const s = getSpecies(id);
@@ -971,7 +1169,7 @@ export function mountMagnumon(container) {
         b.addEventListener('click', () => { starterIdx = i; sound.sfx('select'); renderDeck(); });
         bar.append(b);
       });
-      const ok = el('button', 'mg-btn mg-btn--gold', `Escolher ${sp.name}!`);
+      const ok = el('button', 'mg-btn mg-btn--gold', t(l, 'btnPickStarter', { name: sp.name }));
       ok.type = 'button';
       ok.addEventListener('click', () => confirmStarter());
       bar.append(ok);
@@ -980,12 +1178,12 @@ export function mountMagnumon(container) {
     }
 
     if (mode === 'worldmap') {
-      logEl.textContent = 'Mapa de Magnia: use ◀ ▶ para escolher uma região visitada e aperte Confirmar para viajar.';
+      logEl.textContent = t(l, 'worldMapGo');
       const bar = el('div', 'mg-quick-bar');
-      const prev = el('button', 'mg-btn', '◀ Anterior');
-      const next = el('button', 'mg-btn', 'Próxima ▶');
-      const go = el('button', 'mg-btn mg-btn--gold', 'Viajar agora');
-      const back = el('button', 'mg-btn', 'Voltar');
+      const prev = el('button', 'mg-btn', t(l, 'btnPrev'));
+      const next = el('button', 'mg-btn', t(l, 'btnNext'));
+      const go = el('button', 'mg-btn mg-btn--gold', t(l, 'btnTravelNow'));
+      const back = el('button', 'mg-btn', t(l, 'btnBack'));
       [prev, next, go, back].forEach(b => { b.type = 'button'; });
       const total = REGIONS.filter(r => r.fastTravel).length;
       prev.addEventListener('click', () => { mapIdx = (mapIdx + total - 1) % total; sound.sfx('select'); });
@@ -998,24 +1196,23 @@ export function mountMagnumon(container) {
     }
 
     if (mode === 'hall') {
-      logEl.textContent = 'Parabéns, Mestre dos Magnumons! Agora você pode continuar explorando Magnia para completar 164/164 na Magnudex!';
-      const cont = el('button', 'mg-btn mg-btn--gold', 'Continuar Explorando');
+      logEl.textContent = t(l, 'hallSubtitle');
+      const cont = el('button', 'mg-btn mg-btn--gold', t(l, 'btnContinueExplore'));
       cont.type = 'button';
       cont.addEventListener('click', () => { mode = 'overworld'; renderDeck(); });
       controlsSlot.append(cont);
       return;
     }
 
-    // === PAINEL DE BATALHA POR TURNOS (EXATAMENTE: BATALHA, ITEM, MAGNUMON, FUGIR) ===
     if (mode === 'battle' && battle) {
       if (battleSubmenu === 'busy') return;
 
       if (battleSubmenu === 'root') {
         const grid = el('div', 'mg-battle-grid');
-        const bFight = el('button', 'mg-btn mg-btn--danger mg-battle-btn', '⚔ Batalha');
-        const bItem  = el('button', 'mg-btn mg-btn--primary mg-battle-btn', '🎒 Item');
-        const bMon   = el('button', 'mg-btn mg-btn--gold mg-battle-btn', '◈ Magnumon');
-        const bRun   = el('button', 'mg-btn mg-battle-btn', '↩ Fugir');
+        const bFight = el('button', 'mg-btn mg-btn--danger mg-battle-btn', t(l, 'battleFight'));
+        const bItem  = el('button', 'mg-btn mg-btn--primary mg-battle-btn', t(l, 'battleItem'));
+        const bMon   = el('button', 'mg-btn mg-btn--gold mg-battle-btn', t(l, 'battleMon'));
+        const bRun   = el('button', 'mg-btn mg-battle-btn', t(l, 'battleRun'));
         [bFight, bItem, bMon, bRun].forEach(b => { b.type = 'button'; });
 
         bFight.addEventListener('click', () => { battleSubmenu = 'moves'; sound.sfx('select'); renderDeck(); });
@@ -1023,7 +1220,7 @@ export function mountMagnumon(container) {
         bMon.addEventListener('click',   () => { battleSubmenu = 'party'; sound.sfx('select'); renderDeck(); });
         bRun.addEventListener('click',   () => {
           if (battle.kind !== 'wild' && battle.kind !== 'legendary') {
-            showToast('Não dá para fugir de uma batalha contra treinador!');
+            showToast(t(l, 'toastNoRun'));
             sound.sfx('cancel');
             return;
           }
@@ -1040,20 +1237,19 @@ export function mountMagnumon(container) {
         const grid = el('div', 'mg-battle-grid');
         player.moves.forEach((slot, idx) => {
           const mv = MOVES[slot.id];
-          const cat = MOVE_CATEGORIES[mv.category];
           const btn = el('button', 'mg-btn mg-battle-btn mg-move-btn');
           btn.type = 'button';
-          btn.append(el('strong', '', mv.name));
+          btn.append(el('strong', '', getMoveName(mv, l)));
           const meta = el('div', 'mg-move-meta');
           meta.append(
-            el('span', `mg-pill mg-pill--${mv.category}`, cat.name),
+            el('span', `mg-pill mg-pill--${mv.category}`, t(l, `cat_${mv.category}`)),
             el('span', '', `${TYPES[mv.type].badge} · PP ${slot.pp}/${slot.maxPp}`)
           );
           btn.append(meta);
           btn.addEventListener('click', () => runPlayerMove(idx));
           grid.append(btn);
         });
-        const back = el('button', 'mg-btn', '← Voltar');
+        const back = el('button', 'mg-btn', t(l, 'btnBack'));
         back.type = 'button';
         back.addEventListener('click', () => { battleSubmenu = 'root'; renderDeck(); });
         controlsSlot.append(grid, back);
@@ -1062,13 +1258,13 @@ export function mountMagnumon(container) {
 
       if (battleSubmenu === 'items') {
         const tabs = el('div', 'mg-tabs');
-        for (const [k, label] of [['mbola', 'M-Bolas'], ['comum', 'Itens Comuns']]) {
-          const t = el('button', `mg-btn ${battleItemTab === k ? 'mg-btn--active' : ''}`, label);
-          t.type = 'button';
-          t.addEventListener('click', () => { battleItemTab = k; renderDeck(); });
-          tabs.append(t);
+        for (const [k, label] of [['mbola', pickLang(l, 'M-Bolas', 'M-Balls')], ['comum', pickLang(l, 'Itens Comuns', 'Common Items')]]) {
+          const btn = el('button', `mg-btn ${battleItemTab === k ? 'mg-btn--active' : ''}`, label);
+          btn.type = 'button';
+          btn.addEventListener('click', () => { battleItemTab = k; renderDeck(); });
+          tabs.append(btn);
         }
-        const back = el('button', 'mg-btn', '← Voltar');
+        const back = el('button', 'mg-btn', t(l, 'btnBack'));
         back.type = 'button';
         back.addEventListener('click', () => { battleSubmenu = 'root'; renderDeck(); });
         tabs.append(back);
@@ -1076,16 +1272,14 @@ export function mountMagnumon(container) {
 
         const bar = el('div', 'mg-quick-bar');
         const list = Object.entries(state.bag).filter(([id, qty]) => qty > 0 && ITEMS[id]?.category === battleItemTab);
-        if (!list.length) {
-          bar.append(el('span', 'mg-muted', 'Nenhum item disponível nesta aba.'));
-        }
+        if (!list.length) bar.append(el('span', 'mg-muted', t(l, 'bagEmpty')));
         for (const [id, qty] of list) {
           const item = ITEMS[id];
-          const b = el('button', 'mg-btn', `${item.name} ×${qty}`);
+          const b = el('button', 'mg-btn', `${getItemName(item, l)} ×${qty}`);
           b.type = 'button';
           b.addEventListener('click', () => {
             if (item.category === 'mbola') {
-              const res = attemptCapture(state, battle, id);
+              const res = attemptCapture(state, battle, id, Math.random, l);
               if (!res.ok) { showToast(res.events[0]?.text || 'Indisponível'); return; }
               playBattleEvents(res.events, () => {
                 if (res.caught) finishBattle('caught');
@@ -1093,9 +1287,9 @@ export function mountMagnumon(container) {
               });
             } else {
               const player = getActivePlayer(state, battle);
-              const res = applyCommonItem(state, id, player);
+              const res = applyCommonItem(state, id, player, l);
               if (!res.ok) { showToast(res.text); sound.sfx('cancel'); return; }
-              playBattleEvents([{ text: res.text, sfx: res.sfx, anim: 'restauratorio', target: 'player' }], () => runEnemyOnlyTurn());
+              playBattleEvents([{ text: res.text, sfx: res.sfx, anim: 'restauratorio', vfx: 'heal', popup: res.healed ? `+${res.healed} HP` : undefined, popupColor: '#4df593', target: 'player' }], () => runEnemyOnlyTurn());
             }
           });
           bar.append(b);
@@ -1108,17 +1302,17 @@ export function mountMagnumon(container) {
         const bar = el('div', 'mg-quick-bar');
         state.party.forEach((mon, idx) => {
           const active = idx === battle.playerIndex;
-          const b = el('button', `mg-btn ${active ? 'mg-btn--active' : ''}`, `${mon.name} Nv.${mon.level} (${mon.hp}/${mon.maxHp})`);
+          const b = el('button', `mg-btn ${active ? 'mg-btn--active' : ''}`, `${mon.name} ${l === 'en' ? 'Lv.' : 'Nv.'}${mon.level} (${mon.hp}/${mon.maxHp})`);
           b.type = 'button';
           b.disabled = active || mon.hp <= 0;
           b.addEventListener('click', () => {
             battle.playerIndex = idx;
             battle.playerStages = { atk: 0, spAtk: 0, def: 0, spDef: 0, spd: 0 };
-            playBattleEvents([{ text: `Vai, ${mon.name}!`, sfx: 'confirm' }], () => runEnemyOnlyTurn());
+            playBattleEvents([{ text: t(l, 'batGoMon', { name: mon.name }), sfx: 'confirm' }], () => runEnemyOnlyTurn());
           });
           bar.append(b);
         });
-        const back = el('button', 'mg-btn', '← Voltar');
+        const back = el('button', 'mg-btn', t(l, 'btnBack'));
         back.type = 'button';
         back.addEventListener('click', () => { battleSubmenu = 'root'; renderDeck(); });
         bar.append(back);
@@ -1128,9 +1322,16 @@ export function mountMagnumon(container) {
       return;
     }
 
-    // === MODO MUNDO ABERTO (AÇÕES RÁPIDAS) ===
+    // MODO MUNDO ABERTO
     const reg = getRegionAt(state.x, state.y);
-    logEl.textContent = `${reg.name} (Nv.${reg.lvMin}-${reg.lvMax}) — Ande na grama alta para encontrar Magnumons ou aproxime-se de NPCs/Ginásios e aperte A!`;
+    const activeQ = getActiveMainQuest(state);
+    const qSum = getQuestSummary(state);
+    logEl.textContent = t(l, 'overworldPrompt', {
+      region: getRegionName(reg, l),
+      min: reg.lvMin,
+      max: reg.lvMax,
+      objective: pickLang(l, activeQ.desc, activeQ.descEn)
+    });
     const bar = el('div', 'mg-quick-bar');
     const makeQuick = (label, fn, cls = 'mg-btn') => {
       const b = el('button', cls, label);
@@ -1138,15 +1339,16 @@ export function mountMagnumon(container) {
       b.addEventListener('click', fn);
       bar.append(b);
     };
-    makeQuick(`Magnudex (${state.dexCaught.length}/164)`, () => openDexModal('all'), 'mg-btn mg-btn--gold');
-    makeQuick(`Equipe (${state.party.length}/6)`, () => openTeamAndBoxModal());
-    makeQuick('Mochila (Itens)', () => openBagModal('comum'));
-    makeQuick('Mapa / Viagem', () => { mode = 'worldmap'; sound.sfx('select'); renderDeck(); });
-    makeQuick(`Insígnias (${state.badges.length}/8)`, () => openBadgesModal());
+    makeQuick(t(l, 'quickDex', { caught: state.dexCaught.length }), () => openDexModal('all'), 'mg-btn mg-btn--gold');
+    makeQuick(t(l, 'quickTeam', { count: state.party.length }), () => openTeamAndBoxModal());
+    makeQuick(t(l, 'quickBag'), () => openBagModal('comum'));
+    makeQuick(t(l, 'quickMap'), () => { mode = 'worldmap'; sound.sfx('select'); renderDeck(); });
+    makeQuick(t(l, 'quickQuests', { done: qSum.done, total: qSum.total }), () => openQuestsModal(), qSum.claimable > 0 ? 'mg-btn mg-btn--gold' : 'mg-btn');
+    makeQuick(t(l, 'quickBadges', { count: state.badges.length }), () => openBadgesModal());
     controlsSlot.append(bar);
   }
 
-  // === MOVIMENTAÇÃO CONTÍNUA NO MUNDO ABERTO ===
+  // === MOVIMENTAÇÃO NO MUNDO ABERTO ===
   function tryStartStep(dir) {
     if (mode !== 'overworld' || animPos.moving || dialogueQueue.length || isModalOpen()) return;
     state.dir = dir;
@@ -1162,16 +1364,23 @@ export function mountMagnumon(container) {
     animPos.stepFrame = (animPos.stepFrame + 1) % 2;
   }
 
+  function isActionHeld(action) {
+    for (const code of heldKeys) {
+      if (matchesAction(settings, action, code)) return true;
+    }
+    return false;
+  }
+
   function stepMovement() {
     if (!animPos.moving) {
-      if (heldKeys.has('ArrowUp') || heldKeys.has('KeyW')) tryStartStep('up');
-      else if (heldKeys.has('ArrowDown') || heldKeys.has('KeyS')) tryStartStep('down');
-      else if (heldKeys.has('ArrowLeft') || heldKeys.has('KeyA')) tryStartStep('left');
-      else if (heldKeys.has('ArrowRight') || heldKeys.has('KeyD')) tryStartStep('right');
+      if (isActionHeld('up')) tryStartStep('up');
+      else if (isActionHeld('down')) tryStartStep('down');
+      else if (isActionHeld('left')) tryStartStep('left');
+      else if (isActionHeld('right')) tryStartStep('right');
       return;
     }
 
-    const running = heldKeys.has('ShiftLeft') || heldKeys.has('ShiftRight') || heldKeys.has('KeyB');
+    const running = isActionHeld('run');
     animPos.progress += running ? 0.24 : 0.14;
     if (animPos.progress >= 1) {
       state.x = animPos.toX;
@@ -1181,7 +1390,6 @@ export function mountMagnumon(container) {
       animPos.moving = false;
       visitCurrentRegion(state);
 
-      // Checa encontro selvagem ao completar o passo!
       if (state.party.length) {
         const wild = rollWildEncounter(map, state, state.x, state.y);
         if (wild) {
@@ -1196,43 +1404,53 @@ export function mountMagnumon(container) {
     }
   }
 
-  // === EVENTOS DE TECLADO, CLIQUE E TOUCH ===
+  // === EVENTOS DE TECLADO, CLIQUE, TOUCH E FULLSCREEN ===
   const onKeyDown = (e) => {
     if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+    if (modalBody._mgKeyListener) return; // remapeando tecla nas configurações
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
       e.preventDefault();
     }
     heldKeys.add(e.code);
 
-    if (e.code === 'Escape' || e.code === 'KeyX') {
+    // ESC sai da tela cheia nativamente pelo navegador; quando fora de tela cheia, fecha modais/submenus
+    if (matchesAction(settings, 'cancel', e.code)) {
       if (isModalOpen()) { closeModal(); return; }
       if (mode === 'worldmap') { mode = 'overworld'; renderDeck(); return; }
       if (mode === 'battle' && battleSubmenu !== 'root' && battleSubmenu !== 'busy') {
         battleSubmenu = 'root'; renderDeck(); return;
       }
     }
-    if (e.code === 'KeyM' && mode === 'overworld' && !isModalOpen() && !dialogueQueue.length) {
+    if (matchesAction(settings, 'settings', e.code) && !isModalOpen()) {
+      openSettingsModal(); return;
+    }
+    if (matchesAction(settings, 'quests', e.code) && mode === 'overworld' && !isModalOpen() && !dialogueQueue.length) {
+      openQuestsModal(); return;
+    }
+    if (matchesAction(settings, 'map', e.code) && mode === 'overworld' && !isModalOpen() && !dialogueQueue.length) {
       mode = 'worldmap'; renderDeck(); return;
     }
     if (mode === 'starter') {
-      if (e.code === 'ArrowLeft' || e.code === 'KeyA') { starterIdx = (starterIdx + 2) % 3; sound.sfx('select'); renderDeck(); }
-      if (e.code === 'ArrowRight' || e.code === 'KeyD') { starterIdx = (starterIdx + 1) % 3; sound.sfx('select'); renderDeck(); }
+      if (matchesAction(settings, 'left', e.code)) { starterIdx = (starterIdx + 2) % 3; sound.sfx('select'); renderDeck(); }
+      if (matchesAction(settings, 'right', e.code)) { starterIdx = (starterIdx + 1) % 3; sound.sfx('select'); renderDeck(); }
     }
     if (mode === 'worldmap') {
       const total = REGIONS.filter(r => r.fastTravel).length;
-      if (e.code === 'ArrowLeft' || e.code === 'KeyA') { mapIdx = (mapIdx + total - 1) % total; sound.sfx('select'); }
-      if (e.code === 'ArrowRight' || e.code === 'KeyD') { mapIdx = (mapIdx + 1) % total; sound.sfx('select'); }
+      if (matchesAction(settings, 'left', e.code)) { mapIdx = (mapIdx + total - 1) % total; sound.sfx('select'); }
+      if (matchesAction(settings, 'right', e.code)) { mapIdx = (mapIdx + 1) % total; sound.sfx('select'); }
     }
-    if (e.code === 'Enter' || e.code === 'KeyZ' || e.code === 'Space') {
+    if (matchesAction(settings, 'confirm', e.code)) {
       interact();
     }
   };
 
   const onKeyUp = (e) => heldKeys.delete(e.code);
+  const onFullscreenChange = () => applySettingsToUi();
+
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
+  document.addEventListener('fullscreenchange', onFullscreenChange);
 
-  // Clique direto no canvas (escolher inicial, iniciar título ou avançar)
   canvas.addEventListener('click', (e) => {
     const rect = canvas.getBoundingClientRect();
     const cx = ((e.clientX - rect.left) / rect.width) * SCREEN_W;
@@ -1248,22 +1466,28 @@ export function mountMagnumon(container) {
     interact();
   });
 
-  // Botões virtuais (Mouse + Touch)
-  const bindHold = (btn, code) => {
-    const down = (ev) => { ev.preventDefault(); heldKeys.add(code); };
-    const up = () => heldKeys.delete(code);
+  // Botões virtuais (Mouse + Touch) — leem keybinds dinamicamente
+  const bindHoldAction = (btn, action) => {
+    let activeCode = null;
+    const down = (ev) => {
+      ev.preventDefault();
+      activeCode = settings.keybinds[action] || 'ArrowUp';
+      heldKeys.add(activeCode);
+    };
+    const up = () => {
+      if (activeCode) { heldKeys.delete(activeCode); activeCode = null; }
+    };
     btn.addEventListener('pointerdown', down);
     btn.addEventListener('pointerup', up);
     btn.addEventListener('pointerleave', up);
     btn.addEventListener('pointercancel', up);
   };
-  bindHold(dUp, 'ArrowUp');
-  bindHold(dDown, 'ArrowDown');
-  bindHold(dLeft, 'ArrowLeft');
-  bindHold(dRight, 'ArrowRight');
+  bindHoldAction(dUp, 'up');
+  bindHoldAction(dDown, 'down');
+  bindHoldAction(dLeft, 'left');
+  bindHoldAction(dRight, 'right');
   btnA.addEventListener('click', () => interact());
-  btnB.addEventListener('pointerdown', () => heldKeys.add('ShiftLeft'));
-  btnB.addEventListener('pointerup', () => heldKeys.delete('ShiftLeft'));
+  bindHoldAction(btnB, 'run');
   btnB.addEventListener('click', () => {
     if (isModalOpen()) closeModal();
     else if (mode === 'worldmap') { mode = 'overworld'; renderDeck(); }
@@ -1273,59 +1497,69 @@ export function mountMagnumon(container) {
   });
 
   modalClose.addEventListener('click', closeModal);
-  btnSound.addEventListener('click', () => {
-    const on = sound.toggleMute();
-    btnSound.textContent = on ? 'Som: Ligado' : 'Som: Mudo';
-    if (on && mode === 'overworld') sound.playMusic('overworld');
-  });
-  btnSpeed.addEventListener('click', () => {
-    fastBattle = !fastBattle;
-    btnSpeed.textContent = fastBattle ? 'Vel: 2×' : 'Vel: 1×';
-  });
+  btnQuests.addEventListener('click', () => { sound.sfx('select'); openQuestsModal(); });
+  btnSettings.addEventListener('click', () => { sound.sfx('select'); openSettingsModal(); });
   btnSave.addEventListener('click', () => {
     const ok = saveGame(state);
-    showToast(ok ? 'Progresso salvo com sucesso!' : 'Não foi possível salvar agora.');
+    saveSettings(settings);
+    showToast(ok ? t(lang(), 'toastSaved') : t(lang(), 'toastSaveErr'));
     if (ok) sound.sfx('confirm');
   });
-  btnFull.addEventListener('click', () => {
-    if (!document.fullscreenElement) shell.requestFullscreen?.().catch(() => {});
-    else document.exitFullscreen?.().catch(() => {});
-  });
+  btnFull.addEventListener('click', () => toggleFullscreen());
 
   // === LOOP PRINCIPAL 60 FPS LEVE ===
   let rafId = 0;
   function frame() {
     tick++;
+    fpsFrames++;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - fpsLast >= 500) {
+      fps = (fpsFrames * 1000) / Math.max(1, now - fpsLast);
+      fpsFrames = 0;
+      fpsLast = now;
+    }
+
+    // Avanço suave do ciclo Dia/Noite (~6 min por ciclo completo no modo automático)
+    if (mode === 'overworld' && settings.dayNightCycle === 'auto') {
+      state.timeOfDay = ((state.timeOfDay ?? 0.35) + 0.000045) % 1;
+    }
+
     if (mode === 'overworld') stepMovement();
-    if (battle?.anim && battle.anim.timer > 0) battle.anim.timer--;
+    stepDialogueTypewriter();
+    if (battle) stepBattleVfx(battle);
 
     ctx.imageSmoothingEnabled = false;
-    if (mode === 'title') renderTitle(ctx, tick, Boolean(state.started));
-    else if (mode === 'starter') renderStarterChoice(ctx, tick, starterIdx);
-    else if (mode === 'overworld') renderOverworld(ctx, map, state, animPos, tick);
-    else if (mode === 'battle' && battle) renderBattle(ctx, state, battle, tick);
-    else if (mode === 'worldmap') renderWorldMapOverlay(ctx, state, mapIdx, tick);
-    else if (mode === 'hall') renderHallOfFame(ctx, state, tick);
+    if (mode === 'title') renderTitle(ctx, tick, Boolean(state.started), settings);
+    else if (mode === 'starter') renderStarterChoice(ctx, tick, starterIdx, settings);
+    else if (mode === 'overworld') renderOverworld(ctx, map, state, animPos, tick, settings, fps);
+    else if (mode === 'battle' && battle) renderBattle(ctx, state, battle, tick, settings);
+    else if (mode === 'worldmap') renderWorldMapOverlay(ctx, state, mapIdx, tick, settings);
+    else if (mode === 'hall') renderHallOfFame(ctx, state, tick, settings);
 
     rafId = requestAnimationFrame(frame);
   }
 
-  renderDeck();
-  rafId = requestAnimationFrame(frame);
+  applySettingsToUi();
+  frame();
 
   return {
     destroy() {
       cancelAnimationFrame(rafId);
       clearTimeout(battleWaitResolve);
+      clearTimeout(toastTimer);
       sound.stopMusic();
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
+      if (modalBody._mgKeyListener) {
+        window.removeEventListener('keydown', modalBody._mgKeyListener, true);
+      }
     }
   };
 }
 
-// Auto-mount quando aberto via index.html standalone
+// Auto-mount quando aberto na página dedicada play.html
 const standaloneRoot = typeof document !== 'undefined' ? document.querySelector('#magnumon-root') : null;
 if (standaloneRoot) {
-  mountMagnumon(standaloneRoot);
+  mountMagnumon(standaloneRoot, { homeUrl: standaloneRoot.dataset?.homeUrl || './index.html' });
 }

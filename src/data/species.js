@@ -6,18 +6,36 @@
 import { TYPES } from './types.js';
 
 const TYPE_DEFAULT_MOVES = {
-  agua:     { off: ['tentaculo_golpe', 'cauda_mare'],        esp: ['jato_agua', 'pulso_mare', 'hidro_canhao'],       res: 'purificacao',     ass: 'escudo_mistico' },
-  lutador:  { off: ['investida', 'soco_bruto', 'chifre_duplo', 'impacto_magno'], esp: ['aura_combate'],              res: 'descanso_firme',  ass: 'rugido_forca' },
-  inseto:   { off: ['picada_veloz', 'corte_besouro', 'enxame_feroz'], esp: ['zumbido_sonico'],                       res: 'mel_revitalizar', ass: 'danca_agil' },
-  planta:   { off: ['chicote_folha', 'lamina_verde'],        esp: ['esporo_solar', 'raio_botanico'],                 res: 'regenerar',       ass: 'escudo_mistico' },
-  fogo:     { off: ['mordida_brasa', 'investida_solar'],     esp: ['fagulha', 'bola_fogo', 'explosao_magma'],        res: 'chama_renovacao', ass: 'rugido_forca' },
-  eletrico: { off: ['presa_eletrica', 'carga_trovao'],       esp: ['choque_estatico', 'relampago', 'tempestade_volt'], res: 'luz_vital',     ass: 'danca_agil' },
-  terra:    { off: ['pedrada', 'terremoto'],                 esp: ['onda_areia'],                                    res: 'descanso_firme',  ass: 'guarda_ferrea' },
-  veneno:   { off: ['ferrao_toxico', 'presa_peconha'],       esp: ['nevoa_acida', 'onda_toxica'],                    res: 'purificacao',     ass: 'guarda_ferrea' },
-  gelo:     { off: ['presa_gelo', 'avalanche'],              esp: ['vento_gelado', 'raio_glacial'],                  res: 'purificacao',     ass: 'escudo_mistico' },
-  psiquico: { off: ['arranhao', 'soco_bruto'],               esp: ['onda_psiquica', 'raio_magico', 'nova_astral'],   res: 'brisa_curativa',  ass: 'foco_mental' },
-  sombra:   { off: ['garra_sombria', 'bote_noturno'],        esp: ['pulso_sombrio', 'eclipse_arcano'],               res: 'brisa_curativa',  ass: 'foco_mental' },
-  dragao:   { off: ['garra_draconica', 'meteoro_cauda'],     esp: ['sopro_dragao', 'estrela_magna'],                 res: 'brisa_curativa',  ass: 'aura_magna' }
+  agua:     { off: ['tentaculo_golpe', 'cauda_mare', 'mordida_abismo'],          esp: ['jato_agua', 'pulso_mare', 'hidro_canhao'],             res: ['purificacao', 'brisa_curativa'],   ass: ['escudo_mistico', 'foco_mental'] },
+  lutador:  { off: ['investida', 'soco_bruto', 'voadora_aerea', 'chifre_duplo', 'impacto_magno'], esp: ['onda_espiritual', 'aura_combate'], res: ['descanso_firme'],                  ass: ['rugido_forca', 'postura_campeao'] },
+  inseto:   { off: ['picada_veloz', 'corte_besouro', 'enxame_feroz'],            esp: ['zumbido_sonico', 'raio_quitina'],                      res: ['mel_revitalizar', 'luz_vital'],    ass: ['danca_agil', 'sobrecarga_volt'] },
+  planta:   { off: ['chicote_folha', 'lamina_verde', 'espinho_raiz'],            esp: ['esporo_solar', 'danca_petalas', 'raio_botanico'],      res: ['regenerar', 'brisa_curativa'],     ass: ['escudo_mistico', 'guarda_ferrea'] },
+  fogo:     { off: ['mordida_brasa', 'garra_cinza', 'investida_solar'],          esp: ['fagulha', 'bola_fogo', 'explosao_magma'],              res: ['chama_renovacao'],                 ass: ['rugido_forca', 'postura_campeao'] },
+  eletrico: { off: ['presa_eletrica', 'chicotada_volt', 'carga_trovao'],         esp: ['choque_estatico', 'relampago', 'tempestade_volt'],     res: ['luz_vital'],                       ass: ['sobrecarga_volt', 'danca_agil'] },
+  terra:    { off: ['pedrada', 'punho_sismico', 'terremoto'],                    esp: ['onda_areia', 'pulso_telurico'],                        res: ['descanso_firme', 'regenerar'],     ass: ['guarda_ferrea', 'postura_campeao'] },
+  veneno:   { off: ['ferrao_toxico', 'golpe_acido', 'presa_peconha'],            esp: ['nevoa_acida', 'onda_toxica'],                          res: ['purificacao', 'orvalho_lunar'],    ass: ['manto_sombrio', 'guarda_ferrea'] },
+  gelo:     { off: ['presa_gelo', 'lanca_cristal', 'avalanche'],                 esp: ['vento_gelado', 'raio_glacial', 'aurora_polar'],        res: ['neve_serena', 'purificacao'],      ass: ['escudo_mistico', 'foco_mental'] },
+  psiquico: { off: ['arranhao', 'corte_psi', 'soco_bruto'],                      esp: ['onda_psiquica', 'raio_magico', 'nova_astral'],         res: ['brisa_curativa'],                  ass: ['foco_mental', 'escudo_mistico'] },
+  sombra:   { off: ['garra_sombria', 'bote_noturno'],                            esp: ['pulso_sombrio', 'eclipse_arcano'],                     res: ['orvalho_lunar', 'brisa_curativa'], ass: ['manto_sombrio', 'foco_mental'] },
+  dragao:   { off: ['garra_draconica', 'meteoro_cauda'],                         esp: ['sopro_dragao', 'estrela_magna'],                       res: ['brisa_curativa', 'chama_renovacao'], ass: ['aura_magna', 'postura_campeao'] }
+};
+
+// Conjuntos exclusivos para iniciais, evoluções, guardiões e chefes marcantes!
+const SIGNATURE_MOVESETS = {
+  1:   ['tentaculo_golpe', 'jato_agua',       'purificacao',     'escudo_mistico'],
+  2:   ['cauda_mare',      'pulso_mare',      'purificacao',     'foco_mental'],
+  3:   ['mordida_abismo',  'hidro_canhao',    'brisa_curativa',  'escudo_mistico'],
+  4:   ['soco_bruto',      'onda_espiritual', 'descanso_firme',  'rugido_forca'],
+  5:   ['chifre_duplo',    'aura_combate',    'descanso_firme',  'postura_campeao'],
+  6:   ['impacto_magno',   'aura_combate',    'descanso_firme',  'postura_campeao'],
+  7:   ['picada_veloz',    'zumbido_sonico',  'mel_revitalizar', 'danca_agil'],
+  8:   ['corte_besouro',   'relampago',       'luz_vital',       'sobrecarga_volt'],
+  9:   ['enxame_feroz',    'raio_quitina',    'luz_vital',       'danca_agil'],
+  160: ['investida_solar', 'explosao_magma',  'chama_renovacao', 'aura_magna'],
+  161: ['mordida_abismo',  'hidro_canhao',    'purificacao',     'aura_magna'],
+  162: ['lanca_cristal',   'aurora_polar',    'neve_serena',     'aura_magna'],
+  163: ['carga_trovao',    'tempestade_volt', 'luz_vital',       'sobrecarga_volt'],
+  164: ['meteoro_cauda',   'estrela_magna',   'brisa_curativa',  'aura_magna']
 };
 
 // Formato compacto: [id, name, types, arch, stage(1-3), evoTo, evoLv, biome, desc, customSprite?, customPalette?]
@@ -201,19 +219,35 @@ const RAW_DESAFIADORES = [
   [164, 'Magnumius',    ['dragao', 'psiquico'],'dragao',     3, 0,  0,  'ilha',     'O lendário Magnumon #164, criador da harmonia entre espécies Leves e Desafiadoras.', null, ['#2d1b69', '#38b6ff', '#ffd747']]
 ];
 
-function buildMoves(types, stage, isChallenging) {
+function buildMoves(id, types, archetype, stage, isChallenging) {
+  if (SIGNATURE_MOVESETS[id]) return [...SIGNATURE_MOVESETS[id]];
+
   const t1 = TYPE_DEFAULT_MOVES[types[0]];
   const t2 = types[1] ? TYPE_DEFAULT_MOVES[types[1]] : t1;
-  const offPool = t1.off;
-  const espPool = t2.esp.length ? t2.esp : t1.esp;
-  const offIdx = Math.min(offPool.length - 1, Math.max(0, stage - 1 + (isChallenging ? 1 : 0)));
-  const espIdx = Math.min(espPool.length - 1, Math.max(0, stage - 1 + (isChallenging ? 1 : 0)));
-  // Cada Magnumon tem acesso às 4 categorias de ataque: Ofensivo, Especial, Restauratório e Assistencial!
+  const seed = (id * 2654435761) >>> 0;
+
+  // Alterna pools entre tipo primário e secundário + arquétipo para máxima identidade temática
+  const offPool = (types[1] && (seed & 1) === 1 && t2.off.length) ? t2.off : t1.off;
+  const espPool = (types[1] && ((seed >>> 1) & 1) === 0 && t2.esp.length) ? t2.esp : t1.esp;
+  const resPool = ((seed >>> 2) & 1) && t2.res.length ? t2.res : t1.res;
+  const assPool = ((seed >>> 3) & 1) && t1.ass.length ? t1.ass : t2.ass;
+
+  const tier = stage - 1 + (isChallenging ? 1 : 0);
+  const offIdx = Math.min(offPool.length - 1, Math.max(0, tier - ((seed >>> 4) % 2 === 1 && tier > 0 ? 1 : 0)));
+  const espIdx = Math.min(espPool.length - 1, Math.max(0, tier - ((seed >>> 5) % 2 === 1 && tier > 0 ? 1 : 0)));
+  const resMove = resPool[(seed >>> 6) % resPool.length];
+  let assMove = assPool[(seed >>> 7) % assPool.length];
+
+  // Arquétipo influencia o estilo assistencial (ex: aves/insetos ágeis, golems defensivos)
+  if (archetype === 'golem' && stage >= 2 && (seed & 3) === 0) assMove = 'guarda_ferrea';
+  else if (archetype === 'ave' && stage >= 2 && (seed & 3) === 0) assMove = 'danca_agil';
+  else if (archetype === 'dragao' && isChallenging && stage === 3) assMove = 'aura_magna';
+
   return [
     offPool[offIdx],
     espPool[espIdx],
-    t1.res,
-    t2.ass
+    resMove,
+    assMove
   ];
 }
 
@@ -262,7 +296,7 @@ function hydrate(row, group) {
     palette: buildPalette(types, id, customPalette),
     stats: buildStats(id, stage, isChallenging, types),
     catchRate,
-    moves: buildMoves(types, stage, isChallenging)
+    moves: buildMoves(id, types, archetype, stage, isChallenging)
   };
 }
 

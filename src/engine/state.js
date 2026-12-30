@@ -1,6 +1,6 @@
 // Estado persistente de Magnumon: Equipe (até 6), Box PC (todos os 164),
 // Magnudex (vistos/capturados), Inventário (Comuns, M-Bolas, Chave),
-// 8 Insígnias, progresso dos treinadores, Rival, Quarteto dos Magnum e Hall da Fama.
+// 8 Insígnias, progresso dos treinadores, Rival, Quarteto dos Magnum, Missões e Hall da Fama.
 
 import { getSpecies, SPECIES } from '../data/species.js';
 import { MOVES } from '../data/moves.js';
@@ -48,7 +48,7 @@ export function recalcMagnumon(mon, fullHeal = false) {
   mon.hp = fullHeal ? st.maxHp : Math.min(mon.maxHp, mon.hp + diff);
   mon.name = sp.name;
   mon.nextXp = Math.max(15, xpForLevel(mon.level + 1) - xpForLevel(mon.level));
-  // Atualiza golpes se evoluiu
+  // Atualiza golpes se evoluiu ou se um golpe antigo foi substituído
   const wanted = sp.moves;
   for (let i = 0; i < wanted.length; i++) {
     if (!mon.moves[i] || mon.moves[i].id !== wanted[i]) {
@@ -84,10 +84,12 @@ export function createNewState() {
     dexCaught: [],
     badges: [],
     defeated: [], // IDs de treinadores, rivais e encontros vencidos
+    claimedQuests: [], // IDs de missões secundárias já resgatadas
     visitedRegions: ['prado'],
     champion: false, // true ao vencer o Quarteto dos Magnum + Rival Kai na Liga M!
     hallOfFameTeam: [],
     playTimeSec: 0,
+    timeOfDay: 0.34, // 0..1 (começa de manhã ensolarada!)
     bag: {
       // Itens comuns
       pocao: 5,
@@ -173,6 +175,10 @@ export function loadGame() {
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.party)) return null;
+    // Migração transparente de saves 1.0 -> 2.0 mantendo 100% do progresso
+    if (!Array.isArray(parsed.claimedQuests)) parsed.claimedQuests = [];
+    if (typeof parsed.timeOfDay !== 'number' || !Number.isFinite(parsed.timeOfDay)) parsed.timeOfDay = 0.34;
+    if (!Array.isArray(parsed.visitedRegions)) parsed.visitedRegions = ['prado'];
     return parsed;
   } catch {
     return null;

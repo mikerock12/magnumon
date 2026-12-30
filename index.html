@@ -4,11 +4,95 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Magnumon — RPG Pixel Art de Mundo Aberto</title>
-  <meta name="description" content="Magnumon: RPG pixel art de mundo aberto para navegador com 164 monstrinhos (Leves e Desafiadores), 8 Líderes de Ginásio, Quarteto dos Magnum e Liga M.">
+  <meta name="description" content="Magnumon 2.0: RPG pixel art de mundo aberto em HTML5 Canvas puro com 164 Magnumons, 10 regiões com clima e ciclo dia/noite, 8 ginásios, Quarteto dos Magnum e Liga M.">
   <link rel="stylesheet" href="./src/magnumon.css">
-  <script type="module" src="./src/magnumon.js"></script>
+  <script type="module" src="./src/landing.js"></script>
 </head>
-<body class="mg-standalone">
-  <main id="magnumon-root">Carregando Magnumon…</main>
+<body class="mg-landing-body">
+  <main id="magnumon-landing" class="mg-landing">
+    <header class="mg-landing-header">
+      <div class="mg-title-badge">
+        <span>MAGNUMON</span>
+        <span class="mg-title-pill">2.0</span>
+      </div>
+      <div class="mg-toolbar">
+        <button type="button" id="mg-lang-toggle" class="mg-btn">Idioma: PT-BR</button>
+      </div>
+    </header>
+
+    <section class="mg-landing-hero">
+      <div class="mg-landing-copy">
+        <p id="mg-l-tag" class="mg-landing-tag">RPG PIXEL ART DE MUNDO ABERTO · HTML5 CANVAS PURO</p>
+        <h1 class="mg-landing-title">MAGNUMON</h1>
+        <p id="mg-l-subtitle" class="mg-landing-sub">Explore 10 regiões vivas com clima dinâmico e ciclo dia/noite, capture 164 Magnumons, conquiste 8 Insígnias, enfrente o Quarteto dos Magnum e prove seu vínculo na Liga M.</p>
+
+        <div class="mg-landing-actions">
+          <a id="mg-l-play" class="mg-play-cta" href="./play.html">▶ Jogar</a>
+          <button type="button" id="mg-l-settings" class="mg-btn mg-btn--large">⚙ Configurações</button>
+        </div>
+
+        <p id="mg-l-save-note" class="mg-muted">Progresso salvo automaticamente no navegador · 100% local e gratuito</p>
+      </div>
+
+      <div class="mg-landing-art">
+        <canvas id="mg-landing-canvas" class="mg-landing-canvas" width="640" height="296" aria-label="Vitrine pixel art de Magnumon com protagonista, Polvix, Tauruno e Besorvo"></canvas>
+      </div>
+    </section>
+
+    <section class="mg-landing-stats" aria-label="Destaques do jogo">
+      <div class="mg-stat-card">
+        <strong>164</strong>
+        <span id="mg-l-stat-mons" class="mg-muted">Magnumons únicos (82 Leves + 82 Desafiadores)</span>
+      </div>
+      <div class="mg-stat-card">
+        <strong>10</strong>
+        <span id="mg-l-stat-regions" class="mg-muted">Regiões conectadas com clima, iluminação e dia/noite</span>
+      </div>
+      <div class="mg-stat-card">
+        <strong>8 + 4 + 1</strong>
+        <span id="mg-l-stat-gyms" class="mg-muted">Líderes de Ginásio + Quarteto dos Magnum + Liga M</span>
+      </div>
+      <div class="mg-stat-card">
+        <strong id="mg-l-stat-moves-num">80+</strong>
+        <span id="mg-l-stat-moves" class="mg-muted">Habilidades temáticas com VFX exclusivos em batalha</span>
+      </div>
+    </section>
+
+    <section class="mg-landing-features">
+      <h2 id="mg-l-feat-title">Novidades da Edição 2.0</h2>
+      <div class="mg-feature-grid">
+        <article class="mg-card">
+          <strong id="mg-l-f1-t">Mundo Vivo &amp; Iluminação</strong>
+          <p id="mg-l-f1-d" class="mg-muted">Sombras dinâmicas, ciclo dia/noite suave, chuva, tempestade elétrica, neve, neblina, brilho de vulcão e lampiões nas cidades.</p>
+        </article>
+        <article class="mg-card">
+          <strong id="mg-l-f2-t">História da Convergência</strong>
+          <p id="mg-l-f2-d" class="mg-muted">Roteiro coeso acompanhando você, o Rival Kai, os 8 Líderes e o Quarteto dos Magnum com missões principais e secundárias.</p>
+        </article>
+        <article class="mg-card">
+          <strong id="mg-l-f3-t">Batalhas com VFX Próprios</strong>
+          <p id="mg-l-f3-d" class="mg-muted">Mais de 75 golpes temáticos com partículas, flashes, danos flutuantes, boosts visuais e efeitos de status legíveis.</p>
+        </article>
+        <article class="mg-card">
+          <strong id="mg-l-f4-t">Tela Cheia &amp; Controles Livres</strong>
+          <p id="mg-l-f4-d" class="mg-muted">Página dedicada em tela cheia (ESC para sair), remapear teclas, D-Pad virtual opcional e presets de qualidade.</p>
+        </article>
+      </div>
+    </section>
+
+    <footer class="mg-landing-footer">
+      <span id="mg-l-controls-note" class="mg-muted">Compatível com teclado, mouse e toque · Zero dependências externas</span>
+    </footer>
+  </main>
+
+  <div id="mg-landing-modal" class="mg-overlay-modal" role="dialog" aria-modal="true" aria-labelledby="mg-landing-modal-title">
+    <div class="mg-overlay-dialog">
+      <div class="mg-modal-head">
+        <h3 id="mg-landing-modal-title">CONFIGURAÇÕES DE MAGNUMON</h3>
+        <button type="button" id="mg-landing-modal-close" class="mg-btn">Fechar [ESC]</button>
+      </div>
+      <div id="mg-landing-modal-body" class="mg-modal-body"></div>
+    </div>
+  </div>
 </body>
 </html>
