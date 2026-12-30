@@ -1,9 +1,9 @@
-/* Magnumon — Interface Pixel Art leve, responsiva e compatível com CSP estrita */
+/* Magnumon 2.0 — Interface Pixel Art dedicada (Landing + Play Fullscreen), responsiva e 100% CSP estrita */
 
-.mg-shell {
-  --mg-bg: #0a1020;
+:root {
+  --mg-bg: #080d1a;
   --mg-panel: #101933;
-  --mg-panel-hi: #18274d;
+  --mg-panel-hi: #1a2a54;
   --mg-border: #3a5fa8;
   --mg-gold: #ffd847;
   --mg-cyan: #38d6ff;
@@ -12,26 +12,253 @@
   --mg-red: #f05252;
   --mg-text: #eff5ff;
   --mg-muted: #9eb4d9;
+}
 
+* {
+  box-sizing: border-box;
+}
+
+/* === PÁGINA DE ENTRADA (LANDING PAGE) === */
+body.mg-landing-body {
+  margin: 0;
+  min-height: 100vh;
+  background: radial-gradient(circle at 20% 0%, #172b5e 0%, #090e1c 58%, #050812 100%);
+  color: var(--mg-text);
+  font-family: 'Geist Mono', ui-monospace, 'Cascadia Mono', 'Courier New', monospace;
+}
+
+.mg-landing {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 20px 20px 44px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.mg-landing-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #253b6e;
+}
+
+.mg-landing-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.15fr);
+  gap: 24px;
+  align-items: center;
+  background: linear-gradient(145deg, #101c3be8 0%, #0a1226f0 100%);
+  border: 2px solid var(--mg-border);
+  border-radius: 16px;
+  padding: 24px;
+  box-shadow: 0 24px 56px #00000080;
+}
+
+.mg-landing-tag {
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  color: var(--mg-cyan);
+}
+
+.mg-landing-title {
+  margin: 0 0 12px;
+  font-size: clamp(32px, 5vw, 52px);
+  line-height: 1;
+  letter-spacing: 0.06em;
+  color: var(--mg-gold);
+  text-shadow: 0 4px 0 #1b2b7a;
+}
+
+.mg-landing-sub {
+  margin: 0 0 20px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: #dceaff;
+}
+
+.mg-landing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.mg-play-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 15px 34px;
+  border-radius: 12px;
+  border: 2px solid #ffe875;
+  background: linear-gradient(180deg, #ffda47 0%, #e69d12 100%);
+  color: #091020;
+  font: inherit;
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  text-decoration: none;
+  box-shadow: 0 8px 26px #ffd84744;
+  transition: transform 0.1s, box-shadow 0.15s, filter 0.15s;
+}
+
+.mg-play-cta:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.06);
+  box-shadow: 0 12px 32px #ffd84766;
+}
+
+.mg-play-cta:active {
+  transform: translateY(0);
+}
+
+.mg-btn--large {
+  padding: 14px 20px;
+  font-size: 13px;
+}
+
+.mg-landing-art {
+  border: 2px solid #3559a3;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #070d1c;
+}
+
+.mg-landing-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.mg-landing-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.mg-stat-card {
+  background: #101a36;
+  border: 1px solid #2e4b87;
+  border-radius: 12px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mg-stat-card strong {
+  font-size: 24px;
+  color: var(--mg-gold);
+}
+
+.mg-landing-features h2 {
+  margin: 0 0 12px;
+  font-size: 16px;
+  color: var(--mg-gold);
+  letter-spacing: 0.04em;
+}
+
+.mg-feature-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.mg-landing-footer {
+  text-align: center;
+  padding-top: 10px;
+  border-top: 1px solid #213461;
+}
+
+.mg-overlay-modal {
+  position: fixed;
+  inset: 0;
+  background: #040814cc;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 50;
+}
+
+.mg-overlay-modal.is-open {
+  display: flex;
+}
+
+.mg-overlay-dialog {
+  width: min(720px, 100%);
+  max-height: 86vh;
+  background: #0b1328;
+  border: 2px solid var(--mg-gold);
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 24px 64px #000000aa;
+}
+
+/* === PÁGINA DEDICADA DE JOGO (TELA CHEIA / QUASE CHEIA) === */
+body.mg-play-page {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: #060a14;
+  color: var(--mg-text);
+  overflow-x: hidden;
+}
+
+body.mg-standalone {
+  margin: 0;
+  min-height: 100vh;
+  background: #060a14;
+  color: var(--mg-text);
+}
+
+.mg-shell {
   font-family: 'Geist Mono', ui-monospace, 'Cascadia Mono', 'Courier New', monospace;
   color: var(--mg-text);
   background: radial-gradient(circle at top, #172752 0%, #090e1c 70%);
   border: 2px solid var(--mg-border);
   border-radius: 14px;
-  padding: 14px;
-  max-width: 900px;
+  padding: 12px;
+  max-width: 1120px;
   margin: 0 auto;
   box-shadow: 0 20px 48px #00000080, inset 0 1px 0 #ffffff1a;
   user-select: none;
 }
 
-.mg-shell:fullscreen {
+.mg-shell--full {
   max-width: none;
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
   border-radius: 0;
+  border: 0;
+  padding: 10px 14px;
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  padding: 16px;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mg-shell:fullscreen {
+  max-width: none;
+  width: 100vw;
+  height: 100vh;
+  border-radius: 0;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 10px 16px;
 }
 
 .mg-topbar {
@@ -40,8 +267,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-bottom: 10px;
-  margin-bottom: 10px;
+  padding-bottom: 8px;
   border-bottom: 1px solid #2a4378;
 }
 
@@ -82,6 +308,11 @@
   padding: 6px 10px;
   border-radius: 7px;
   cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   transition: transform 0.08s, background 0.12s, border-color 0.12s;
 }
 
@@ -94,9 +325,15 @@
   transform: translateY(1px);
 }
 
-.mg-btn:focus-visible {
+.mg-btn:focus-visible,
+.mg-play-cta:focus-visible {
   outline: 2px solid var(--mg-gold);
   outline-offset: 2px;
+}
+
+.mg-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .mg-btn--gold {
@@ -123,12 +360,14 @@
   color: var(--mg-gold);
 }
 
+/* Palco 16:9 responsivo que aproveita quase toda a tela */
 .mg-stage {
   position: relative;
+  flex: 1 1 auto;
   width: 100%;
+  max-width: min(100%, calc((100dvh - 205px) * 16 / 9));
+  min-height: 240px;
   aspect-ratio: 16 / 9;
-  max-height: 460px;
-  max-width: 818px;
   margin: 0 auto;
   background: #060a14;
   border: 2px solid #2b4782;
@@ -150,17 +389,17 @@
   top: 24px;
   left: 50%;
   transform: translateX(-50%);
-  background: #0b142be8;
+  background: #0b142bf0;
   border: 1px solid var(--mg-gold);
   color: var(--mg-gold);
-  padding: 5px 12px;
+  padding: 6px 14px;
   border-radius: 999px;
   font-size: 11px;
   font-weight: 700;
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.2s;
-  z-index: 5;
+  z-index: 6;
 }
 
 .mg-toast.is-open {
@@ -170,13 +409,13 @@
 .mg-modal {
   position: absolute;
   inset: 8px;
-  background: #0b1328f5;
+  background: #0b1328f7;
   border: 2px solid var(--mg-gold);
   border-radius: 10px;
   display: none;
   flex-direction: column;
   overflow: hidden;
-  z-index: 10;
+  z-index: 12;
 }
 
 .mg-modal.is-open {
@@ -203,7 +442,7 @@
 .mg-modal-body {
   flex: 1;
   overflow-y: auto;
-  padding: 10px 12px;
+  padding: 12px;
   font-size: 12px;
 }
 
@@ -216,15 +455,22 @@
 
 .mg-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
   gap: 8px;
+}
+
+.mg-quest-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 8px;
 }
 
 .mg-card {
   background: #121e3d;
   border: 1px solid #2f4b87;
   border-radius: 8px;
-  padding: 8px;
+  padding: 9px;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -272,27 +518,96 @@
   color: var(--mg-muted);
   font-size: 11px;
   line-height: 1.45;
+  margin: 0;
 }
 
-/* Painel Inferior de Controle (Diálogo / Batalha / Ações rápidas + D-Pad Touch) */
+/* Configurações */
+.mg-settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mg-setting-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  background: #101b38;
+  border: 1px solid #294178;
+  border-radius: 8px;
+}
+
+.mg-setting-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  background: #101b38;
+  border: 1px solid #294178;
+  border-radius: 8px;
+}
+
+.mg-setting-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--mg-text);
+}
+
+.mg-range {
+  width: 170px;
+  accent-color: var(--mg-gold);
+  cursor: pointer;
+}
+
+.mg-keybind-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 6px;
+}
+
+.mg-keybind-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  background: #101b38;
+  border: 1px solid #273e73;
+  border-radius: 7px;
+}
+
+/* Painel Inferior de Controle */
 .mg-deck {
-  margin-top: 10px;
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px;
   align-items: stretch;
 }
 
+.mg-dpad-hidden .mg-pad-wrap {
+  display: none;
+}
+
+.mg-dpad-hidden .mg-deck {
+  grid-template-columns: 1fr;
+}
+
 .mg-console {
   background: var(--mg-panel);
   border: 2px solid var(--mg-border);
   border-radius: 10px;
-  padding: 10px 12px;
-  min-height: 112px;
+  padding: 9px 12px;
+  min-height: 98px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 8px;
+  gap: 7px;
 }
 
 .mg-log {
@@ -302,10 +617,6 @@
   color: #f4f8ff;
 }
 
-.mg-log strong {
-  color: var(--mg-gold);
-}
-
 .mg-battle-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -313,13 +624,10 @@
 }
 
 .mg-battle-btn {
-  padding: 9px 10px;
+  padding: 8px 10px;
   font-size: 12px;
   text-align: left;
-  display: flex;
-  align-items: center;
   justify-content: space-between;
-  gap: 6px;
 }
 
 .mg-move-btn {
@@ -349,13 +657,13 @@
   background: #0d162e;
   border: 1px solid #2b4478;
   border-radius: 10px;
-  padding: 8px 10px;
+  padding: 7px 10px;
 }
 
 .mg-dpad {
   display: grid;
-  grid-template-columns: repeat(3, 32px);
-  grid-template-rows: repeat(3, 30px);
+  grid-template-columns: repeat(3, 30px);
+  grid-template-rows: repeat(3, 28px);
   gap: 3px;
 }
 
@@ -364,7 +672,7 @@
   background: #17274d;
   color: #ffffff;
   font: inherit;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 800;
   border-radius: 6px;
   cursor: pointer;
@@ -388,8 +696,8 @@
 }
 
 .mg-ab-btn {
-  width: 44px;
-  height: 40px;
+  width: 42px;
+  height: 38px;
   border-radius: 50%;
   border: 2px solid var(--mg-gold);
   background: #173a82;
@@ -407,7 +715,9 @@
 }
 
 .mg-hints {
-  margin-top: 8px;
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
@@ -416,12 +726,27 @@
   color: var(--mg-muted);
 }
 
-.mg-hidden {
-  display: none !important;
-}
-
 .mg-mt {
   margin-top: 12px;
+}
+
+.mg-mt-sm {
+  margin-top: 8px;
+}
+
+.mg-reduced-motion * {
+  transition: none !important;
+  animation: none !important;
+}
+
+@media (max-width: 900px) {
+  .mg-landing-hero {
+    grid-template-columns: 1fr;
+  }
+  .mg-landing-stats,
+  .mg-feature-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 720px) {
@@ -434,14 +759,11 @@
   .mg-ab {
     flex-direction: row;
   }
-}
-
-/* Página standalone (index.html do repositório público) */
-body.mg-standalone {
-  margin: 0;
-  min-height: 100vh;
-  background: #070b14;
-  color: #eef4ff;
-  padding: 16px;
-  box-sizing: border-box;
+  .mg-landing-stats,
+  .mg-feature-grid {
+    grid-template-columns: 1fr;
+  }
+  .mg-stage {
+    max-width: 100%;
+  }
 }

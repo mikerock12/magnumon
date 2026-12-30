@@ -1,4 +1,4 @@
-// Captura telas reais do Magnumon rodando em Chrome sob a mesma CSP estrita do portal
+// Captura telas reais do Magnumon 2.0.0 rodando em Chrome sob a mesma CSP estrita do portal
 // e gera o emblema oficial 256x256 + capturas 1280x720 (16:9) em docs/media/.
 
 import fs from 'node:fs/promises';
@@ -156,10 +156,15 @@ try {
   await cdp('Log.enable');
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
 
-  // 1. Renderizar Emblema 256x256
+  // 1. Emblema 256x256
   await cdp('Page.navigate', { url: `${baseUrl}/emblem-render.html` });
-  await sleep(600);
-  const emblemUrl = await evalJs('window.__EMBLEM_DATA__');
+  let emblemUrl = null;
+  for (let i = 0; i < 20; i++) {
+    emblemUrl = await evalJs('window.__EMBLEM_DATA__');
+    if (emblemUrl) break;
+    await sleep(200);
+  }
+  if (!emblemUrl) throw new Error('Emblema não renderizou. Erros: ' + errors.join(' | '));
   const emblemBuf = Buffer.from(emblemUrl.replace(/^data:image\/png;base64,/, ''), 'base64');
   await fs.writeFile(path.join(outDir, 'emblem.png'), emblemBuf);
   const emblemMeta = {
@@ -170,58 +175,89 @@ try {
     sha256: createHash('sha256').update(emblemBuf).digest('hex')
   };
 
-  // 2. Abrir Magnumon e capturar Tela Título (Protagonista + Polvix, Tauruno e Besorvo!)
-  await cdp('Page.navigate', { url: `${baseUrl}/` });
-  await sleep(700);
+  const waitFor = async (expr) => {
+    for (let i = 0; i < 30; i++) {
+      if (await evalJs(expr)) return true;
+      await sleep(150);
+    }
+    return false;
+  };
+
+  // 2. Landing Page (botão Jogar + vitrine pixel art animada)
+  await cdp('Page.navigate', { url: `${baseUrl}/index.html` });
+  await waitFor(`document.querySelector('#magnumon-landing')?.dataset?.ready === '1'`);
   await evalJs('localStorage.clear();');
   await cdp('Page.reload');
-  await sleep(700);
-  const capTitle = await snap('web-title-1-0-0.png');
+  await sleep(250);
+  await waitFor(`document.querySelector('#magnumon-landing')?.dataset?.ready === '1'`);
+  await sleep(400);
+  const capLanding = await snap('web-landing-2-0-0.png');
 
-  // 3. Clicar "Começar Aventura", avançar diálogos e capturar Escolha do Inicial
-  await evalJs(`document.querySelector('.mg-console .mg-btn--gold').click()`);
-  await sleep(250);
-  await evalJs(`document.querySelector('.mg-console .mg-btn--gold').click()`);
-  await sleep(250);
-  await evalJs(`document.querySelector('.mg-console .mg-btn--gold').click()`);
-  await sleep(450);
-  const capStarters = await snap('web-starters-1-0-0.png');
+  // 3. Página dedicada play.html -> Tela Título
+  await cdp('Page.navigate', { url: `${baseUrl}/play.html` });
+  await waitFor(`Boolean(document.querySelector('.mg-canvas'))`);
+  await evalJs(`localStorage.setItem('slt_magnumon_settings_v2', JSON.stringify({ version: 2, quality: 'high', shadows: true, weatherEffects: true, dynamicLighting: true, lang: 'pt-BR', textSpeed: 'fast', battleAnims: true, battleSpeed: 2, dayNightCycle: 'sunset', autoSave: true, showObjectiveHud: true, showDpad: 'auto', muted: true }));`);
+  await cdp('Page.reload');
+  await waitFor(`Boolean(document.querySelector('.mg-canvas'))`);
+  await sleep(500);
+  const capTitle = await snap('web-title-2-0-0.png');
 
-  // 4. Escolher Polvix, avançar diálogos e entrar na batalha contra Rival Kai
+  // 4. Iniciar aventura, avançar introdução e capturar Escolha do Inicial
   await evalJs(`document.querySelector('.mg-console .mg-btn--gold').click()`);
-  await sleep(250);
-  for (let i = 0; i < 3; i++) {
+  await sleep(200);
+  for (let i = 0; i < 4; i++) {
     await evalJs(`document.querySelector('.mg-console .mg-btn--gold')?.click()`);
-    await sleep(250);
+    await sleep(180);
   }
-  await sleep(600);
-  const capBattle = await snap('web-battle-1-0-0.png');
+  await sleep(300);
 
-  // 5. Testar um turno real na batalha (clicar Batalha -> 1º golpe)
+  // Escolher Polvix, avançar diálogos e entrar na batalha contra Rival Kai
+  await evalJs(`document.querySelector('.mg-console .mg-btn--gold')?.click()`);
+  await sleep(200);
+  for (let i = 0; i < 5; i++) {
+    await evalJs(`document.querySelector('.mg-console .mg-btn--gold')?.click()`);
+    await sleep(180);
+  }
+  await sleep(450);
+
+  // Disparar golpe Especial (Jato D'Água) para capturar batalha com VFX ativos!
   await evalJs(`document.querySelector('.mg-battle-btn')?.click()`);
-  await sleep(250);
-  await evalJs(`document.querySelector('.mg-move-btn')?.click()`);
-  await sleep(1400);
+  await sleep(200);
+  await evalJs(`document.querySelectorAll('.mg-move-btn')[1]?.click()`);
+  await sleep(280);
+  const capBattle = await snap('web-battle-2-0-0.png');
 
-  // 6. Capturar Mundo Aberto em Vila Aurora com equipe iniciada
+  // 5. Capturar Mundo Aberto ao entardecer com sombras, lampiões acesos, objetivo HUD e iluminação!
+  await sleep(1200);
   await evalJs(`
     const s = JSON.parse(localStorage.getItem('slt_magnumon_save_v1'));
     s.x = 14; s.y = 75; s.dir = 'down';
     localStorage.setItem('slt_magnumon_save_v1', JSON.stringify(s));
   `);
   await cdp('Page.reload');
-  await sleep(500);
-  await evalJs(`document.querySelector('.mg-console .mg-btn--gold').click()`);
+  await sleep(250);
+  await waitFor(`Boolean(document.querySelector('.mg-console .mg-btn--gold'))`);
+  await sleep(300);
+  await evalJs(`document.querySelector('.mg-console .mg-btn--gold')?.click()`);
   await sleep(250);
   await evalJs(`document.querySelector('.mg-console .mg-btn--gold')?.click()`);
-  await sleep(500);
-  const capOverworld = await snap('web-overworld-1-0-0.png');
+  await sleep(450);
+  const capOverworld = await snap('web-overworld-2-0-0.png');
+
+  // 6. Abrir menu de Configurações durante o jogo e capturar
+  await evalJs(`document.querySelectorAll('.mg-toolbar .mg-btn')[1]?.click()`);
+  await sleep(350);
+  const capSettings = await snap('web-settings-2-0-0.png');
 
   if (errors.length) {
     throw new Error('Erros no navegador sob CSP estrita: ' + errors.join(' | '));
   }
 
-  console.log(JSON.stringify({ emblemMeta, captures: [capTitle, capStarters, capBattle, capOverworld], errors }, null, 2));
+  console.log(JSON.stringify({
+    emblemMeta,
+    captures: [capLanding, capTitle, capBattle, capOverworld, capSettings],
+    errors
+  }, null, 2));
 } finally {
   ws.close();
   chrome.kill();

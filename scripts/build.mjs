@@ -8,6 +8,7 @@ await fs.rm(dist, { recursive: true, force: true });
 await fs.mkdir(path.join(dist, 'src'), { recursive: true });
 await fs.cp(path.join(root, 'src'), path.join(dist, 'src'), { recursive: true });
 await fs.copyFile(path.join(root, 'index.html'), path.join(dist, 'index.html'));
+await fs.copyFile(path.join(root, 'play.html'), path.join(dist, 'play.html'));
 
 let totalBytes = 0;
 async function walk(dir) {
